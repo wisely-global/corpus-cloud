@@ -72,9 +72,9 @@ python3 test_slack_notify.py
 
 | Task | Prompt | Cron (`CRON_TZ=Pacific/Auckland`) |
 |---|---|---|
-| Hourly sweep | `job-prompt.md` | `7 * * * *` |
-| Nightly maintenance | `job-prompt-nightly.md` | `30 1 * * *` (between the 01:07 and 02:07 hourly runs) |
-| Daily summary email | `job-prompt-gmail-sweep.md` | A per-person scheduled task (own account, own machine, `30 0 * * *`): reads that person's labelled Gmail and files pending syncs, which the cloud hourly run applies. This is how client email reaches the corpus. |
-| `job-prompt-summary.md` | `0 7 * * *` |
+| Hourly sweep | `job-prompt.md` | `7 7-23 * * 1-5` (Mon–Fri, 07:07 to 23:07; deliberately off at weekends) |
+| Nightly maintenance | `job-prompt-nightly.md` | `30 1 * * 2-6` (Tue–Sat 01:30, the night after each weekday's runs) |
+| Gmail sweep (per person) | `job-prompt-gmail-sweep.md` | A per-person scheduled task (own account, own machine, `30 0 * * *`): reads that person's labelled Gmail and files pending syncs, which the cloud hourly run applies. This is how client email reaches the corpus. |
+| Daily summary email | `job-prompt-summary.md` | `0 7 * * *` |
 
-The three share one run state in `corpus-runs`: a run refuses to start while another began less than three hours ago.
+The hourly and nightly tasks are weekday-only by design, so a summary covering only a weekend legitimately has no runs; `job-prompt-summary.md` reports that as expected rather than as a failure. The tasks share one run state in `corpus-runs`: a run refuses to start while another began less than three hours ago.
