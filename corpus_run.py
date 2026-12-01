@@ -93,6 +93,17 @@ def rclone(args):
     return sh(cmd)
 
 
+def kb_titles(client):
+    """`rclone lsjson` of a client's KB folder. A client with no KB folder yields [] (rclone prints a truncated "[" and
+    "directory not found", which must not crash the run); any other rclone failure still raises."""
+    p = rclone(["lsjson", "clients:%s/%s" % (client, KB), "--no-modtime"])
+    if p.returncode != 0:
+        if "directory not found" in p.stderr and "didn't find section" not in p.stderr and "Failed to create file system" not in p.stderr:
+            return []
+        raise RuntimeError("lsjson failed: " + p.stderr.strip()[-400:])
+    return json.loads(p.stdout or "[]")
+
+
 def stage(args):
     return sh([sys.executable, os.path.join(HERE, "corpus_stage.py")] + args)
 
@@ -447,7 +458,7 @@ def cmd_plan(a):
             result.append(entry)
             continue
         kb = kb_of(c)
-        titles = json.loads(rclone(["lsjson", "clients:%s/%s" % (c, KB), "--no-modtime"]).stdout or "[]")
+        titles = kb_titles(c)
         tf = os.path.join(work(), "titles-%d.json" % len(result))
         json.dump([{"id": e["ID"], "title": e["Name"], "mimeType": e.get("MimeType", "")} for e in titles], open(tf, "w"))
         names = {e["Name"] for e in titles}
@@ -648,7 +659,7 @@ def cmd_wrap(a):
         ent["accounts_item_id"] = a.item_id
     ef = os.path.join(work(), "entry.json")
     json.dump(ent, open(ef, "w"))
-    titles = json.loads(rclone(["lsjson", "clients:%s/%s" % (a.client, KB), "--no-modtime"]).stdout or "[]")
+    titles = kb_titles(a.client)
     tf = os.path.join(work(), "titles-wrap.json")
     json.dump([{"id": e["ID"], "title": e["Name"], "mimeType": e.get("MimeType", "")} for e in titles], open(tf, "w"))
     rc, d = jpy("sync.py", ["brief", "--kb", kb, "--entry", ef, "--titles", tf])
@@ -799,7 +810,7 @@ RESOLVABLE_BY_LIVE_CHECK = ("mount-name-mismatch", "duplicate-titles", "pending-
 def live_preflight(c):
     """The skill's own preflight on the client's KB folder as it is on Drive now."""
     kb = kb_of(c)
-    titles = json.loads(rclone(["lsjson", "clients:%s/%s" % (c, KB), "--no-modtime"]).stdout or "[]")
+    titles = kb_titles(c)
     if not os.path.isdir(kb) or not titles:
         return {"verdict": "skip", "reasons": ["no-corpus"]}
     tf = os.path.join(work(), "titles-live.json")

@@ -72,6 +72,9 @@ def md5(path):
     return h.hexdigest()
 
 
+UNDO_PREFIX = "archive/undo/"
+
+
 def remote_listing(rem, sub):
     """{relpath: {size, md5}} for files under rem/sub. A missing folder is empty.
     Duplicate titles in one folder make rclone report them; that is returned as an error."""
@@ -87,7 +90,8 @@ def remote_listing(rem, sub):
         names.setdefault(e["Path"], 0)
         names[e["Path"]] += 1
         out[e["Path"]] = {"size": e["Size"], "md5": (e.get("Hashes") or {}).get("md5") or (e.get("Hashes") or {}).get("MD5")}
-    dups = sorted(n for n, c in names.items() if c > 1)
+    # archive/undo/ holds per-run safety copies, which legitimately repeat names across runs; they are not corpus titles.
+    dups = sorted(n for n, c in names.items() if c > 1 and not n.startswith(UNDO_PREFIX))
     return out, dups
 
 

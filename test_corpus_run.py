@@ -817,5 +817,38 @@ class RequestsOrder(unittest.TestCase):
         r = json.loads(buf.getvalue())
         self.assertEqual([x["client"] for x in r["requested"]], ["Zed", "Alpha"])
 
+class MissingKbFolder(unittest.TestCase):
+    """A client with no KB folder on Drive: rclone prints a truncated "[" and exits non-zero."""
+    def _with(self, rc, stdout, stderr):
+        import types
+        real = cr.rclone
+        cr.rclone = lambda args: types.SimpleNamespace(returncode=rc, stdout=stdout, stderr=stderr)
+        self.addCleanup(setattr, cr, "rclone", real)
+
+    def test_directory_not_found_is_an_empty_listing(self):
+        self._with(3, "[\n", "ERROR : error listing: directory not found")
+        self.assertEqual(cr.kb_titles("Emirates Leisure Retail"), [])
+
+    def test_other_rclone_failures_still_raise(self):
+        self._with(1, "[\n", "Failed to create file system: didn't find section in config file")
+        with self.assertRaises(RuntimeError):
+            cr.kb_titles("X")
+
+    def test_normal_listing_parses(self):
+        self._with(0, '[{"ID":"1","Name":"now.md"}]', "")
+        self.assertEqual(cr.kb_titles("X")[0]["Name"], "now.md")
+
+
+class UndoCopiesAreNotDuplicates(unittest.TestCase):
+    def test_repeated_undo_paths_are_ignored_but_real_dups_are_not(self):
+        import types, corpus_stage as st
+        rows = [{"Path": "archive/undo/run-1/source-manifest.json", "Size": 1}] * 2 + [{"Path": "now.md", "Size": 1}] * 2
+        real = st.rc
+        st.rc = lambda args, check=False: types.SimpleNamespace(returncode=0, stdout=json.dumps(rows), stderr="")
+        self.addCleanup(setattr, st, "rc", real)
+        _, dups = st.remote_listing("clients:", "X/KB")
+        self.assertEqual(dups, ["now.md"])
+
+
 if __name__ == "__main__":
     unittest.main()
