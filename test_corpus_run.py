@@ -850,5 +850,12 @@ class UndoCopiesAreNotDuplicates(unittest.TestCase):
         self.assertEqual(dups, ["now.md"])
 
 
+class QueueRowIgnoresUndo(unittest.TestCase):
+    def test_undo_copies_do_not_keep_a_duplicate_row_open(self):
+        core = ["current-state.md", "source-manifest.json", "changelog.md"]
+        ents = [{"Path": c} for c in core] + [{"Path": "archive/undo/run-1/source-manifest.json"}] * 2
+        self.assertTrue(cr.queue_row_resolved("duplicate-titles", ents, None, False)[0])
+        self.assertFalse(cr.queue_row_resolved("duplicate-titles", ents + [{"Path": "now.md"}] * 2, None, False)[0])
+
 if __name__ == "__main__":
     unittest.main()

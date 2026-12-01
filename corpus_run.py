@@ -1213,11 +1213,13 @@ def queue_row_resolved(reason, entries, stage_row, top_duplicate):
             return True, "the folder is no longer duplicated and holds no corpus, so there are no duplicate files"
         return False, "no corpus folder to check"
     files = [e for e in entries if not e.get("IsDir")]
-    paths = [e["Path"] for e in files]
     top = {e["Path"] for e in files if "/" not in e["Path"]}
     if reason == "missing-core":
         gone = [c for c in CORE_FILES if c not in top]
         return (not gone, "core files present" if not gone else "missing " + ", ".join(gone))
+    # archive/undo/ holds per-run safety copies that repeat names; they are not corpus titles.
+    files = [e for e in files if not e["Path"].startswith("archive/undo/")]
+    paths = [e["Path"] for e in files]
     suffixed = [n for n in paths if re.search(r" \(\d+\)(\.[A-Za-z0-9]+)?$", n)]
     dupes = [n for n, c in collections_counter(paths).items() if c > 1]
     native = [e["Path"] for e in files if str(e.get("MimeType", "")).startswith("application/vnd.google-apps")]
