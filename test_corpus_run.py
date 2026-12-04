@@ -917,5 +917,93 @@ class OverBudgetReconcile(unittest.TestCase):
         self.assertIn("over-budget", cr.RECONCILE_REASONS)
 
 
+class PendingUnreadable(unittest.TestCase):
+    def kb(self, files):
+        import tempfile
+        d = tempfile.mkdtemp()
+        for n, body in files.items():
+            open(os.path.join(d, n), "w").write(body)
+        return d
+
+    GOOD = json.dumps({"pending": 2, "id": "2026-12-01-owen-1400", "part": 1, "parts": 1, "delta": {"member": "o@x.com", "summary": "s"}})
+
+    def test_valid_envelopes_and_the_failure_record_are_not_flagged(self):
+        kb = self.kb({"pending-2026-12-01-owen-1400.json": self.GOOD, "pending-failures.json": "{}",
+                      "pending-2026-12-01-owen-1400-p2.json": self.GOOD, "notes.json": "not json"})
+        self.assertEqual(cr.invalid_pending_files(kb), [])
+
+    def test_a_hand_written_note_is_flagged_by_name_with_the_reason(self):
+        kb = self.kb({"pending-2026-12-01-owen-1400.json": json.dumps({"summary": "met Owen", "facts": ["a"]}),
+                      "pending-ok.json": self.GOOD, "pending-bad-json.json": "{oops", "pending-list.json": "[1]",
+                      "pending-delta-str.json": json.dumps({"pending": 2, "delta": "x"})})
+        bad = dict(cr.invalid_pending_files(kb))
+        self.assertEqual(sorted(bad), ["pending-2026-12-01-owen-1400.json", "pending-bad-json.json", "pending-delta-str.json", "pending-list.json"])
+        self.assertIn("no pending envelope", bad["pending-2026-12-01-owen-1400.json"])
+        self.assertIn("not readable JSON", bad["pending-bad-json.json"])
+        self.assertIn("not an object", bad["pending-delta-str.json"])
+
+    def test_a_file_the_skill_would_apply_is_never_flagged(self):
+        # sync.py pending_files accepts anything with "delta" (id and parts are optional there)
+        kb = self.kb({"pending-x.json": json.dumps({"delta": {"summary": "s"}})})
+        self.assertEqual(cr.invalid_pending_files(kb), [])
+
+    def test_nothing_is_moved_or_deleted(self):
+        kb = self.kb({"pending-a.json": "{}"})
+        cr.invalid_pending_files(kb)
+        self.assertEqual(os.listdir(kb), ["pending-a.json"])
+
+    def test_missing_folder_and_subfolders_are_ignored(self):
+        self.assertEqual(cr.invalid_pending_files("/nonexistent/kb"), [])
+        kb = self.kb({})
+        os.makedirs(os.path.join(kb, "archive", "pending-applied"))
+        open(os.path.join(kb, "archive", "pending-applied", "pending-z.json"), "w").write("{}")
+        self.assertEqual(cr.invalid_pending_files(kb), [])
+
+    def test_the_note_names_files_only(self):
+        seen = []
+        orig, cr.event = cr.event, lambda k, d: seen.append((k, d))
+        try:
+            cr.note_unreadable_pending("Prime100", [("pending-2026-12-01-owen-1400.json", "no pending envelope")])
+            cr.note_unreadable_pending("Prime100", [])
+        finally:
+            cr.event = orig
+        self.assertEqual(seen, [("maintainer-note", "Prime100: pending-unreadable: pending-2026-12-01-owen-1400.json")])
+
+    def test_advice_has_the_owner_facing_text_and_commands(self):
+        meaning, cmds = cr.ADVICE["pending-unreadable"]
+        self.assertIn("envelope", meaning)
+        self.assertTrue(any("/tidy" in c and "{c}" in c for c in cmds))
+        self.assertTrue(any("archive/pending-originals-YYYY-MM-DD/" in c for c in cmds))
+
+    def advise(self, recs):
+        import tempfile, io, contextlib, argparse
+        tmp = tempfile.mkdtemp()
+        os.environ["STAGE_ROOT"] = tmp
+        os.environ["CORPUS_WORK"] = os.path.join(tmp, "work")
+        os.makedirs(cr.runs_dir())
+        for r in recs:
+            open(os.path.join(cr.runs_dir(), r["run_id"] + ".md"), "w").write("# r\n<!-- run-data: %s -->\n" % json.dumps(r))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            try:
+                cr.cmd_advise(argparse.Namespace(run=None, hours=24))
+            except SystemExit:
+                pass
+        return json.loads(buf.getvalue())["text"]
+
+    def test_advise_shows_it_while_the_latest_run_still_raised_it(self):
+        note = {"kind": "maintainer-note", "detail": "Prime100: pending-unreadable: pending-2026-12-01-owen-1400.json"}
+        t = self.advise([{"run_id": "run-1", "started": cr.now_iso(), "clients": [], "events": [note]}])
+        self.assertIn("Prime100  [pending-unreadable]", t)
+        self.assertIn('/tidy "Prime100"', t)
+        self.assertIn("pending-2026-12-01-owen-1400.json", t)
+
+    def test_advise_drops_it_once_a_later_run_swept_the_client_clean(self):
+        note = {"kind": "maintainer-note", "detail": "Prime100: pending-unreadable: pending-x.json"}
+        t = self.advise([{"run_id": "run-1", "started": cr.now_iso(), "clients": [], "events": [note]},
+                         {"run_id": "run-2", "started": cr.now_iso(), "clients": [{"client": "Prime100", "outcome": "swept"}], "events": []}])
+        self.assertNotIn("pending-unreadable", t)
+
+
 if __name__ == "__main__":
     unittest.main()

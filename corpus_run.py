@@ -462,6 +462,10 @@ def cmd_plan(a):
         tf = os.path.join(work(), "titles-%d.json" % len(result))
         json.dump([{"id": e["ID"], "title": e["Name"], "mimeType": e.get("MimeType", "")} for e in titles], open(tf, "w"))
         names = {e["Name"] for e in titles}
+        bad_pending = invalid_pending_files(kb) if os.path.isdir(kb) else []
+        if bad_pending:
+            note_unreadable_pending(short, bad_pending)
+            entry["pending_unreadable"] = [{"file": n, "why": w} for n, w in bad_pending]
         if not os.path.isdir(kb) or not titles:
             record_client(short, "skipped", "no-corpus", "drive")
             entry.update(status="skipped", reason="no-corpus")
@@ -513,6 +517,42 @@ def _pend_id(fname):
     return re.sub(r"-p\d+$", "", fname[len("pending-"):-len(".json")])
 
 
+def invalid_pending_files(kb):
+    """Root `pending-*.json` files in a staged KB that are not a readable delta envelope, as [(name, why)]. Read-only: nothing
+    is moved or deleted. The test is the one the skill's `sync.py pending_files` applies (a JSON object holding "delta"), plus
+    that "delta" is an object, so a file the skill would apply is never flagged. `pending-failures.json` is the failure record,
+    not a delta. A hand-written note with no `{"pending":2,"id","part","parts","delta":{...}}` envelope is invisible to
+    apply-pending, which only lists it as unreadable; this makes it a finding."""
+    bad = []
+    try:
+        names = sorted(os.listdir(kb))
+    except OSError:
+        return bad
+    for n in names:
+        if not (n.startswith("pending-") and n.endswith(".json")) or n == "pending-failures.json":
+            continue
+        p = os.path.join(kb, n)
+        if not os.path.isfile(p):
+            continue
+        try:
+            obj = json.load(open(p, encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            bad.append((n, "not readable JSON (%s)" % type(e).__name__))
+            continue
+        if not isinstance(obj, dict) or "delta" not in obj:
+            bad.append((n, "no pending envelope: it has no \"delta\" (expected {\"pending\":2,\"id\",\"part\",\"parts\",\"delta\":{...}})"))
+        elif not isinstance(obj["delta"], dict):
+            bad.append((n, "its \"delta\" is not an object"))
+    return bad
+
+
+def note_unreadable_pending(short, bad):
+    """One maintainer-note per client naming the files (names only, no content). The run record's reason list is the skill's
+    closed set, which has no `pending-unreadable`, so the note is the carrier; `advise` reads it back."""
+    if bad:
+        event("maintainer-note", "%s: pending-unreadable: %s" % (short, "; ".join(n for n, _ in bad)[:140]))
+
+
 def ended_session_markers(kb):
     """Names of open-*.md markers whose session has ended: a complete pending sync (every part present, closed_at
     set) names the marker, and applying it is what closes the marker. A user session that files a pending sync leaves
@@ -559,9 +599,13 @@ def cmd_apply(a):
         known = {x["id"] for x in json.load(open(os.path.join(kb, "pending-failures.json"))).get("failed", [])}
     except Exception:  # noqa: BLE001
         known = set()
-    fresh = [f for f in pend if _pend_id(f) not in known]
+    bad_pending = invalid_pending_files(kb)
+    unreadable = [{"file": n, "why": w} for n, w in bad_pending]
+    note_unreadable_pending(short, bad_pending)
+    fresh = [f for f in pend if _pend_id(f) not in known and f not in {n for n, _ in bad_pending}]
     if not fresh:
-        out({"ok": True, "applied": [], "skipped": "no pending syncs" if not pend else "only syncs already recorded as failed"})
+        out({"ok": True, "applied": [], "pending_unreadable": unreadable,
+             "skipped": "no pending syncs" if not pend else "only syncs already recorded as failed or unreadable"})
     done, bad = undo_files(a.client)
     if bad:
         record_client(short, "failed", "undo-copy-failed", "drive")
@@ -585,7 +629,7 @@ def cmd_apply(a):
     new_fail = [f for f in d.get("failed", []) if f.get("id") not in known]
     if new_fail:  # a newly failed sync is news; one already in pending-failures.json is not repeated every run
         event("maintainer-note", "%s: pending sync failed to apply: %s" % (short, "; ".join("%s (%s)" % (f.get("id"), (f.get("errors") or [""])[0][:60]) for f in new_fail)))
-    out({"ok": True, "applied": [x["id"] for x in d["applied"]], "failed": d.get("failed"), "new_failures": [f.get("id") for f in new_fail],
+    out({"ok": True, "applied": [x["id"] for x in d["applied"]], "failed": d.get("failed"), "pending_unreadable": unreadable, "new_failures": [f.get("id") for f in new_fail],
          "waiting": d.get("waiting_for_parts"),
          "board_payloads": [dict(id=x["id"], **{k: x["board_payload"][k] for k in ("boardId", "itemId", "columnValues")})
                             for x in d["applied"] if x.get("board_payload")],
@@ -1480,6 +1524,11 @@ ADVICE = {
                   ['/tidy "{c}"   (runs the migration from references/corpus-migration.md)', '/sweep "{c}"']),
     "over-budget": ("current-state.md or now.md is over its size ceiling, so new material cannot be folded in.",
                     ['/tidy "{c}"   (shows what moves where; the nightly run also demotes automatically)', '/sweep "{c}"']),
+    "pending-unreadable": ("A pending-*.json file at the top of the KB folder is not a valid pending sync (no {\"pending\":2,\"id\",\"part\",\"parts\",\"delta\":{...}} envelope), "
+                           "so no run can read or apply it and nothing says why. The run has touched nothing.",
+                           ['/tidy "{c}"   (names the file and the problem; the run does not move it)',
+                            'Move the file to archive/pending-originals-YYYY-MM-DD/ in the KB folder (never delete it), then re-cut its content as a proper pending sync',
+                            '/sweep "{c}"   (confirms the client is clean)']),
     "stage-unknown": ("The run could not determine this client's stage, so it is not swept. It looks the client up on the Accounts board "
                       "by the folder id in the item's Client Folder G Drive link; no item with that folder id, or no Account Status, means no stage. "
                       "The board is the authority for stage, and a person must supply what it lacks.",
@@ -1540,6 +1589,20 @@ def cmd_advise(a):
         for c in r.get("clients", []):
             latest[c["client"]] = (r["run_id"], c)      # only a client's latest record counts: a later clean sweep resolves it
     items = {}
+    # `pending-unreadable` is carried by a maintainer-note (the skill's reason list has no such code). It stands while the
+    # latest run that mentions the client still raised it: a later run that no longer finds the file stops raising it.
+    last_run_of, raised = {}, {}
+    for r in recs:
+        for c in r.get("clients", []):
+            last_run_of[c["client"]] = r["run_id"]
+        for e in r.get("events", []):
+            if e.get("kind") == "maintainer-note" and ": pending-unreadable:" in e.get("detail", ""):
+                who = e["detail"].split(":")[0].strip()
+                last_run_of[who] = r["run_id"]
+                raised[who] = r["run_id"]
+    for who, run in raised.items():
+        if last_run_of.get(who) == run:
+            items[(who, "pending-unreadable")] = run
     for client, (run, c) in latest.items():
         if c.get("outcome") == "swept" and not [f for f in c.get("flags", []) if f in ADVICE]:
             continue
