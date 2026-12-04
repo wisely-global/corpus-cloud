@@ -1142,5 +1142,16 @@ class BeginGuard(unittest.TestCase):
         self.assertNotIn("R begin", open(os.path.join(here, "job-prompt-gmail-sweep.md")).read())
 
 
+
+class ClosableKnownFailures(unittest.TestCase):
+    def test_only_a_dry_run_hit_reopens_a_known_failure(self):
+        from unittest import mock
+        with mock.patch.object(cr, "jpy", return_value=(1, {"applied": [], "already_applied": [{"id": "a-1"}], "failed": []})) as j:
+            self.assertEqual(cr.closable_known_failures("/kb"), ["a-1"])
+            self.assertIn("--dry-run", j.call_args[0][1])
+        for d in ({"applied": [], "failed": [{"id": "a-1"}]}, {"raw": "boom"}, {"already_applied": []}):
+            with mock.patch.object(cr, "jpy", return_value=(1, d)):
+                self.assertEqual(cr.closable_known_failures("/kb"), [])
+
 if __name__ == "__main__":
     unittest.main()

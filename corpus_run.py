@@ -604,6 +604,13 @@ def session_still_open(om, ended):
     return any(m.get("line") not in ended for m in om.get("open", []))
 
 
+def closable_known_failures(kb):
+    """Ids of pending syncs already recorded as failed that the patched sync.py (apply_skill_patches.py) finds were applied by
+    hand, from a dry run that writes nothing. Without this, `fresh` below is empty for them and nothing ever closes them."""
+    rc, d = jpy("sync.py", ["apply-pending", "--kb", kb, "--dry-run"])
+    return [x["id"] for x in d.get("already_applied") or [] if x.get("id")]
+
+
 def cmd_apply(a):
     s = state()
     kb = kb_of(a.client)
@@ -617,7 +624,7 @@ def cmd_apply(a):
     unreadable = [{"file": n, "why": w} for n, w in bad_pending]
     note_unreadable_pending(short, bad_pending)
     fresh = [f for f in pend if _pend_id(f) not in known and f not in {n for n, _ in bad_pending}]
-    if not fresh:
+    if not fresh and not (pend and closable_known_failures(kb)):
         out({"ok": True, "applied": [], "pending_unreadable": unreadable,
              "skipped": "no pending syncs" if not pend else "only syncs already recorded as failed or unreadable"})
     done, bad = undo_files(a.client)
@@ -635,7 +642,8 @@ def cmd_apply(a):
         record_client(short, "failed", "write-failed", "drive")
         event("maintainer-note", "%s: pending sync not applied: apply-pending error; restored %s" % (short, ",".join(restored) or "nothing"))
         out({"ok": False, "error": "apply-pending failed", "detail": (d.get("raw") or "")[-600:], "restored": restored}, 3)
-    save("applied-syncs.json", sorted(set(load("applied-syncs.json", [])) | {x["id"] for x in d["applied"]}))
+    already = [x["id"] for x in d.get("already_applied") or []]  # applied by hand earlier: closed, nothing written
+    save("applied-syncs.json", sorted(set(load("applied-syncs.json", [])) | {x["id"] for x in d["applied"]} | set(already)))
     if d.get("failed"):
         ff = load("failed-syncs.json", {})
         ff[a.client] = [f.get("id") for f in d["failed"]]
@@ -643,7 +651,7 @@ def cmd_apply(a):
     new_fail = [f for f in d.get("failed", []) if f.get("id") not in known]
     if new_fail:  # a newly failed sync is news; one already in pending-failures.json is not repeated every run
         event("maintainer-note", "%s: pending sync failed to apply: %s" % (short, "; ".join("%s (%s)" % (f.get("id"), (f.get("errors") or [""])[0][:60]) for f in new_fail)))
-    out({"ok": True, "applied": [x["id"] for x in d["applied"]], "failed": d.get("failed"), "pending_unreadable": unreadable, "new_failures": [f.get("id") for f in new_fail],
+    out({"ok": True, "applied": [x["id"] for x in d["applied"]], "already_applied": already, "failed": d.get("failed"), "pending_unreadable": unreadable, "new_failures": [f.get("id") for f in new_fail],
          "waiting": d.get("waiting_for_parts"),
          "board_payloads": [dict(id=x["id"], **{k: x["board_payload"][k] for k in ("boardId", "itemId", "columnValues")})
                             for x in d["applied"] if x.get("board_payload")],
