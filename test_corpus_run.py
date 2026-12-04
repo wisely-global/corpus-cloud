@@ -1032,7 +1032,7 @@ class ManifestFillCmd(unittest.TestCase):
         rep, new = cr.manifest_fill_report(self.text([dict(self.ROW, location="P", modifiedTime="2026-01-01T00:00:00Z")]), self.LISTING)
         self.assertEqual((rep["edits"], new), ([], None))
 
-    def run_cmd(self, apply, rows=None):
+    def run_cmd(self, apply, rows=None, in_run=False, undo_ok=True):
         import tempfile, io, contextlib, argparse
         from unittest import mock
         tmp = tempfile.mkdtemp()
@@ -1048,13 +1048,23 @@ class ManifestFillCmd(unittest.TestCase):
         def fake_rclone(args):
             calls.append(args)
             return mock.Mock(returncode=0, stdout=json.dumps(self.LISTING), stderr="")
+        if in_run:
+            os.makedirs(cr.work(), exist_ok=True)
+            open(os.path.join(cr.work(), "run.json"), "w").write("{}")
+        undos = []
+
+        def fake_undo(client):
+            undos.append(client)
+            return (["source-manifest.json"], []) if undo_ok else ([], ["source-manifest.json"])
         buf = io.StringIO()
-        with mock.patch.object(cr, "rclone", fake_rclone), contextlib.redirect_stdout(buf):
+        with mock.patch.object(cr, "rclone", fake_rclone), mock.patch.object(cr, "undo_files", fake_undo), contextlib.redirect_stdout(buf):
             try:
                 cr.cmd_manifest_fill(argparse.Namespace(client="Acme", apply=apply))
             except SystemExit:
                 pass
-        self.assertEqual(open(mp).read(), before)           # the staged manifest is never touched
+        self.before, self.mp, self.undos = before, mp, undos
+        if not in_run:
+            self.assertEqual(open(mp).read(), before)       # outside a run the staged manifest is never touched
         return json.loads(buf.getvalue()), calls
 
     def test_dry_run_prints_edits_and_writes_nothing(self):
@@ -1070,6 +1080,23 @@ class ManifestFillCmd(unittest.TestCase):
         self.assertFalse(res["dry_run"])
         self.assertEqual(json.load(open(res["new_text_path"]))["sources"][0]["location"], "Proposals")
         self.assertIn("Not written to the KB", res["note"])
+        self.assertEqual(self.undos, [])
+
+    def test_apply_in_a_run_takes_undo_copies_then_writes_the_staged_manifest(self):
+        res, _ = self.run_cmd(True, in_run=True)
+        self.assertTrue(res["written"])
+        self.assertEqual(self.undos, ["Acme"])
+        self.assertEqual(json.load(open(self.mp))["sources"][0]["location"], "Proposals")
+        self.assertEqual(open(self.mp).read().count("\n"), self.before.count("\n"))   # layout kept
+
+    def test_a_failed_undo_copy_leaves_the_manifest_alone(self):
+        res, _ = self.run_cmd(True, in_run=True, undo_ok=False)
+        self.assertFalse(res["ok"])
+        self.assertEqual(open(self.mp).read(), self.before)
+
+    def test_dry_run_in_a_run_writes_nothing(self):
+        res, _ = self.run_cmd(False, in_run=True)
+        self.assertEqual((open(self.mp).read(), self.undos), (self.before, []))
 
     def test_a_missing_manifest_is_an_error_not_a_crash(self):
         import tempfile, io, contextlib, argparse
