@@ -1195,9 +1195,35 @@ def collections_defaultdict_list():
     return collections.defaultdict(list)
 
 
-RECONCILE_REASONS = ("mount-name-mismatch", "duplicate-titles", "pending-entry", "old-shape", "missing-core", "stage-unknown")
+RECONCILE_REASONS = ("mount-name-mismatch", "duplicate-titles", "pending-entry", "old-shape", "missing-core", "stage-unknown", "over-budget")
 CORE_FILES = ("current-state.md", "source-manifest.json", "changelog.md")
 KNOWN_STAGES = ("client", "past-client", "prospect")
+# The skill's budget_check.py: current-state.md budget 13,000 B and it must publish with 2,000 B headroom (so 11,000);
+# now.md hard cap 9,000 B with no headroom rule. Sizes only: the 40%-per-section cap needs the text and is not checked here.
+HOT_CEILINGS = {"current-state.md": 13000 - 2000, "now.md": 9000}
+
+
+def hot_files_within_ceiling(files):
+    """(ok, why) from the Size of the KB's top-level current-state.md and now.md (now.md is optional). Anything unclear
+    (no current-state.md, a name that appears twice or as `name (1).md`, a missing or negative Size) is not ok."""
+    top = [e for e in files if "/" not in e["Path"]]
+    notes = []
+    for name, ceiling in HOT_CEILINGS.items():
+        stem, ext = os.path.splitext(name)
+        same = [e for e in top if e["Path"] == name or re.fullmatch(re.escape(stem) + r" \(\d+\)" + re.escape(ext), e["Path"])]
+        if not same:
+            if name == "now.md":
+                continue
+            return False, "%s not found, so its size cannot be checked" % name
+        if len(same) > 1 or same[0]["Path"] != name:
+            return False, "%s appears more than once, so its size is unclear" % name
+        size = same[0].get("Size")
+        if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+            return False, "no size for %s" % name
+        if size > ceiling:
+            return False, "%s is %d bytes, over its %d-byte ceiling" % (name, size, ceiling)
+        notes.append("%s %d/%d" % (name, size, ceiling))
+    return True, "hot files within their ceilings (%s; sizes only, section caps not checked)" % ", ".join(notes)
 
 
 def queue_row_resolved(reason, entries, stage_row, top_duplicate):
@@ -1233,6 +1259,8 @@ def queue_row_resolved(reason, entries, stage_row, top_duplicate):
     if reason == "pending-entry":
         waiting = [n for n in top if (n.startswith("pending-") and n.endswith(".json") and n != "pending-failures.json") or n.startswith("changelog-pending")]
         return (not waiting, "nothing is waiting to be applied" if not waiting else "still waiting: %s" % ", ".join(sorted(waiting)[:3]))
+    if reason == "over-budget":
+        return hot_files_within_ceiling(files)
     if reason == "old-shape":
         dated = [n for n in top if re.match(r"current-state[ _-]*\d{4}", n)]
         ok = "now.md" in top and not dated and not native
@@ -1335,7 +1363,7 @@ def cmd_queue_reconcile(a):
         if it["reason"] != "stage-unknown":
             p = rclone(["lsjson", "clients:%s/%s" % (folder, KB), "-R", "--files-only", "--no-modtime"])
             if p.returncode == 0:
-                entries = [{"Path": e["Path"], "MimeType": e.get("MimeType", "")} for e in json.loads(p.stdout or "[]") or []]
+                entries = [{"Path": e["Path"], "MimeType": e.get("MimeType", ""), "Size": e.get("Size")} for e in json.loads(p.stdout or "[]") or []]
         ok, why = queue_row_resolved(it["reason"], entries, stages.get(folder) or brows.get(fid_of.get(folder)), folder in dups)
         if ok:
             it["status"], it["resolved_on"], it["resolved_by"] = "resolved", today, "live check: " + why

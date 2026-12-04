@@ -879,5 +879,43 @@ class TidyPlan(unittest.TestCase):
         self.assertEqual([o["path"] for o in out["ops"]], ["a.md", "b.md"])
 
 
+class OverBudgetReconcile(unittest.TestCase):
+    def files(self, cs, now=None, extra=()):
+        f = [{"Path": "current-state.md", "Size": cs}, {"Path": "source-manifest.json", "Size": 900}, {"Path": "changelog.md", "Size": 5000}]
+        if now is not None:
+            f.append({"Path": "now.md", "Size": now})
+        return f + list(extra)
+
+    def r(self, files, dup=False):
+        return cr.queue_row_resolved("over-budget", files, None, dup)
+
+    def test_within_both_ceilings_closes_the_row(self):
+        self.assertTrue(self.r(self.files(11000, 9000))[0])
+        self.assertTrue(self.r(self.files(8200))[0])          # now.md is optional
+
+    def test_over_a_ceiling_keeps_it_open(self):
+        self.assertFalse(self.r(self.files(11001, 100))[0])    # the 2,000 B headroom counts: 13,000 - 2,000
+        self.assertFalse(self.r(self.files(9000, 9001))[0])
+        self.assertIn("11001", self.r(self.files(11001))[1])
+
+    def test_unclear_keeps_it_open(self):
+        self.assertFalse(self.r([{"Path": "now.md", "Size": 10}])[0])                              # no current-state.md
+        self.assertFalse(self.r(self.files(None))[0])                                              # no Size
+        self.assertFalse(self.r(self.files(-1))[0])                                                # native Google file
+        self.assertFalse(self.r(self.files(5000, 5000, [{"Path": "now (1).md", "Size": 5}]))[0])   # a twin
+        self.assertFalse(self.r(self.files(5000, 5000, [{"Path": "current-state (2).md", "Size": 1}]))[0])
+        self.assertFalse(self.r(self.files(5000, 5000), dup=True)[0])                              # two top-level folders
+        self.assertFalse(cr.queue_row_resolved("over-budget", None, None, False)[0])               # no corpus folder
+        self.assertFalse(self.r(self.files(True))[0])
+
+    def test_only_top_level_files_count(self):
+        # an archived old, big copy does not matter; a nested now.md is not the live one
+        self.assertTrue(self.r(self.files(5000, 5000, [{"Path": "archive/current-state 2026-10-01 v3.md", "Size": 19000},
+                                                      {"Path": "archive/now.md", "Size": 99999}]))[0])
+
+    def test_the_reason_is_in_the_reconcile_list(self):
+        self.assertIn("over-budget", cr.RECONCILE_REASONS)
+
+
 if __name__ == "__main__":
     unittest.main()
