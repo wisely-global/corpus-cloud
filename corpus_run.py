@@ -1726,14 +1726,27 @@ def cmd_manifest_fill(a):
     except (mf.ManifestFillError, ValueError) as e:
         out({"ok": False, "error": "manifest-fill refused: %s" % e}, 3)
     res = {"ok": True, "client": a.client, "dry_run": not a.apply, **rep}
-    if a.apply and new is not None:
+    if a.apply and new is not None and os.path.exists(os.path.join(work(), "run.json")):
+        # Inside a run (the nightly): take the undo copies, write the staged manifest, read it back. `R finish` pushes it.
+        done, bad = undo_files(a.client)
+        if bad or "source-manifest.json" not in done:
+            out({"ok": False, "error": "undo copy failed (%s): the staged manifest was not changed" % ", ".join(bad or ["manifest"])}, 3)
+        tmp = mp + ".fill-tmp"
+        open(tmp, "w", encoding="utf-8").write(new)
+        os.replace(tmp, mp)
+        if open(mp, encoding="utf-8").read() != new:
+            open(mp, "w", encoding="utf-8").write(text)
+            out({"ok": False, "error": "read-back differs: the staged manifest was restored"}, 3)
+        res["written"] = True
+        res["note"] = "Written to the staged manifest with undo copies taken; R finish pushes it."
+    elif a.apply and new is not None:
         d = os.path.join(work(), "manifest-fill", re.sub(r"[^A-Za-z0-9._-]+", "_", a.client))
         os.makedirs(d, exist_ok=True)
         np = os.path.join(d, "source-manifest.json")
         open(np, "w", encoding="utf-8").write(new)
         res["new_text_path"] = np
-        res["note"] = ("Not written to the KB: no run-free undo-copy helper exists. Review the new text against the staged manifest, "
-                       "then publish it as a pending sync's manifest_rows or through a session that holds the skill's undo copy.")
+        res["note"] = ("Not written to the KB: no run is in progress, so there is no undo copy. Review the new text against the "
+                       "staged manifest; the nightly applies it for real.")
     elif a.apply:
         res["note"] = "nothing to fill"
     out(res)
