@@ -5,7 +5,7 @@ The judgement parts of a run (reading Drive documents, summarising, composing sw
 reading the Accounts board, sending board write-backs, email and Slack) stay with the agent.
 This tool does the repeated mechanical parts, in the order a run needs them, and prints JSON.
 
-  begin [--mode changed|nightly]  check rclone/skill, stage Wisely Shared Config, start the run record
+  begin [--mode changed|nightly]  (scheduled runs only: CORPUS_SCHEDULED_RUN=1) check rclone/skill, stage Wisely Shared Config, start the run record
   discover                   one Drive listing: files changed since the last run + pending syncs
                              (nightly: also every client with manifest activity in the last 90 days)
   stages-from-board --file F turn a saved Accounts board read into stages.json for the candidates
@@ -20,6 +20,7 @@ This tool does the repeated mechanical parts, in the order a run needs them, and
   record-swept CLIENT        record a client as swept (builds the --file list from the undo folder)
   wrap CLIENT                after a client's writes: maintenance, brief.json, company index
   advise [--run ID|--hours N] a plain-text "how to resolve" block (owner, what it means, commands) for the emails
+  manifest-fill CLIENT [--apply]  fill title/location/modifiedTime on a client's Drive manifest rows from Drive (dry run by default)
   finish [--no-push]         finish the record, fold the tidy queue, push everything to Drive
 
 Environment: STAGE_ROOT (as corpus_stage.py), SKILL_DIR (default: the installed client-corpus
@@ -170,7 +171,20 @@ def short_of(client):
 
 
 # ---------------------------------------------------------------- begin
+SCHEDULED_ENV = "CORPUS_SCHEDULED_RUN"
+
+
+def scheduled_run_signal(a):
+    """True only when the caller says it is the scheduled hourly or nightly run: env CORPUS_SCHEDULED_RUN=1 (put on the
+    `R begin` line of the job prompts, not in cc-env.sh, which every session sources) or --i-am-the-scheduled-run."""
+    return os.environ.get(SCHEDULED_ENV) == "1" or bool(getattr(a, "i_am_the_scheduled_run", False))
+
+
 def cmd_begin(a):
+    if not scheduled_run_signal(a):
+        out({"ok": False, "error": "begin starts an org-wide run record and belongs to the scheduled hourly and nightly runs only; "
+                                   "refusing because neither %s=1 nor --i-am-the-scheduled-run is present. For one client use tidy, "
+                                   "queue-reconcile, manifest-fill or the skill's scripts (CLAUDE.md)." % SCHEDULED_ENV}, 3)
     probs = []
     if not skill() or not os.path.exists(os.path.join(skill(), "scripts", "unattended.py")):
         probs.append("client-corpus skill not available")
@@ -462,6 +476,10 @@ def cmd_plan(a):
         tf = os.path.join(work(), "titles-%d.json" % len(result))
         json.dump([{"id": e["ID"], "title": e["Name"], "mimeType": e.get("MimeType", "")} for e in titles], open(tf, "w"))
         names = {e["Name"] for e in titles}
+        bad_pending = invalid_pending_files(kb) if os.path.isdir(kb) else []
+        if bad_pending:
+            note_unreadable_pending(short, bad_pending)
+            entry["pending_unreadable"] = [{"file": n, "why": w} for n, w in bad_pending]
         if not os.path.isdir(kb) or not titles:
             record_client(short, "skipped", "no-corpus", "drive")
             entry.update(status="skipped", reason="no-corpus")
@@ -513,6 +531,42 @@ def _pend_id(fname):
     return re.sub(r"-p\d+$", "", fname[len("pending-"):-len(".json")])
 
 
+def invalid_pending_files(kb):
+    """Root `pending-*.json` files in a staged KB that are not a readable delta envelope, as [(name, why)]. Read-only: nothing
+    is moved or deleted. The test is the one the skill's `sync.py pending_files` applies (a JSON object holding "delta"), plus
+    that "delta" is an object, so a file the skill would apply is never flagged. `pending-failures.json` is the failure record,
+    not a delta. A hand-written note with no `{"pending":2,"id","part","parts","delta":{...}}` envelope is invisible to
+    apply-pending, which only lists it as unreadable; this makes it a finding."""
+    bad = []
+    try:
+        names = sorted(os.listdir(kb))
+    except OSError:
+        return bad
+    for n in names:
+        if not (n.startswith("pending-") and n.endswith(".json")) or n == "pending-failures.json":
+            continue
+        p = os.path.join(kb, n)
+        if not os.path.isfile(p):
+            continue
+        try:
+            obj = json.load(open(p, encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            bad.append((n, "not readable JSON (%s)" % type(e).__name__))
+            continue
+        if not isinstance(obj, dict) or "delta" not in obj:
+            bad.append((n, "no pending envelope: it has no \"delta\" (expected {\"pending\":2,\"id\",\"part\",\"parts\",\"delta\":{...}})"))
+        elif not isinstance(obj["delta"], dict):
+            bad.append((n, "its \"delta\" is not an object"))
+    return bad
+
+
+def note_unreadable_pending(short, bad):
+    """One maintainer-note per client naming the files (names only, no content). The run record's reason list is the skill's
+    closed set, which has no `pending-unreadable`, so the note is the carrier; `advise` reads it back."""
+    if bad:
+        event("maintainer-note", "%s: pending-unreadable: %s" % (short, "; ".join(n for n, _ in bad)[:140]))
+
+
 def ended_session_markers(kb):
     """Names of open-*.md markers whose session has ended: a complete pending sync (every part present, closed_at
     set) names the marker, and applying it is what closes the marker. A user session that files a pending sync leaves
@@ -559,9 +613,13 @@ def cmd_apply(a):
         known = {x["id"] for x in json.load(open(os.path.join(kb, "pending-failures.json"))).get("failed", [])}
     except Exception:  # noqa: BLE001
         known = set()
-    fresh = [f for f in pend if _pend_id(f) not in known]
+    bad_pending = invalid_pending_files(kb)
+    unreadable = [{"file": n, "why": w} for n, w in bad_pending]
+    note_unreadable_pending(short, bad_pending)
+    fresh = [f for f in pend if _pend_id(f) not in known and f not in {n for n, _ in bad_pending}]
     if not fresh:
-        out({"ok": True, "applied": [], "skipped": "no pending syncs" if not pend else "only syncs already recorded as failed"})
+        out({"ok": True, "applied": [], "pending_unreadable": unreadable,
+             "skipped": "no pending syncs" if not pend else "only syncs already recorded as failed or unreadable"})
     done, bad = undo_files(a.client)
     if bad:
         record_client(short, "failed", "undo-copy-failed", "drive")
@@ -585,7 +643,7 @@ def cmd_apply(a):
     new_fail = [f for f in d.get("failed", []) if f.get("id") not in known]
     if new_fail:  # a newly failed sync is news; one already in pending-failures.json is not repeated every run
         event("maintainer-note", "%s: pending sync failed to apply: %s" % (short, "; ".join("%s (%s)" % (f.get("id"), (f.get("errors") or [""])[0][:60]) for f in new_fail)))
-    out({"ok": True, "applied": [x["id"] for x in d["applied"]], "failed": d.get("failed"), "new_failures": [f.get("id") for f in new_fail],
+    out({"ok": True, "applied": [x["id"] for x in d["applied"]], "failed": d.get("failed"), "pending_unreadable": unreadable, "new_failures": [f.get("id") for f in new_fail],
          "waiting": d.get("waiting_for_parts"),
          "board_payloads": [dict(id=x["id"], **{k: x["board_payload"][k] for k in ("boardId", "itemId", "columnValues")})
                             for x in d["applied"] if x.get("board_payload")],
@@ -1195,9 +1253,35 @@ def collections_defaultdict_list():
     return collections.defaultdict(list)
 
 
-RECONCILE_REASONS = ("mount-name-mismatch", "duplicate-titles", "pending-entry", "old-shape", "missing-core", "stage-unknown")
+RECONCILE_REASONS = ("mount-name-mismatch", "duplicate-titles", "pending-entry", "old-shape", "missing-core", "stage-unknown", "over-budget")
 CORE_FILES = ("current-state.md", "source-manifest.json", "changelog.md")
 KNOWN_STAGES = ("client", "past-client", "prospect")
+# The skill's budget_check.py: current-state.md budget 13,000 B and it must publish with 2,000 B headroom (so 11,000);
+# now.md hard cap 9,000 B with no headroom rule. Sizes only: the 40%-per-section cap needs the text and is not checked here.
+HOT_CEILINGS = {"current-state.md": 13000 - 2000, "now.md": 9000}
+
+
+def hot_files_within_ceiling(files):
+    """(ok, why) from the Size of the KB's top-level current-state.md and now.md (now.md is optional). Anything unclear
+    (no current-state.md, a name that appears twice or as `name (1).md`, a missing or negative Size) is not ok."""
+    top = [e for e in files if "/" not in e["Path"]]
+    notes = []
+    for name, ceiling in HOT_CEILINGS.items():
+        stem, ext = os.path.splitext(name)
+        same = [e for e in top if e["Path"] == name or re.fullmatch(re.escape(stem) + r" \(\d+\)" + re.escape(ext), e["Path"])]
+        if not same:
+            if name == "now.md":
+                continue
+            return False, "%s not found, so its size cannot be checked" % name
+        if len(same) > 1 or same[0]["Path"] != name:
+            return False, "%s appears more than once, so its size is unclear" % name
+        size = same[0].get("Size")
+        if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+            return False, "no size for %s" % name
+        if size > ceiling:
+            return False, "%s is %d bytes, over its %d-byte ceiling" % (name, size, ceiling)
+        notes.append("%s %d/%d" % (name, size, ceiling))
+    return True, "hot files within their ceilings (%s; sizes only, section caps not checked)" % ", ".join(notes)
 
 
 def queue_row_resolved(reason, entries, stage_row, top_duplicate):
@@ -1233,6 +1317,8 @@ def queue_row_resolved(reason, entries, stage_row, top_duplicate):
     if reason == "pending-entry":
         waiting = [n for n in top if (n.startswith("pending-") and n.endswith(".json") and n != "pending-failures.json") or n.startswith("changelog-pending")]
         return (not waiting, "nothing is waiting to be applied" if not waiting else "still waiting: %s" % ", ".join(sorted(waiting)[:3]))
+    if reason == "over-budget":
+        return hot_files_within_ceiling(files)
     if reason == "old-shape":
         dated = [n for n in top if re.match(r"current-state[ _-]*\d{4}", n)]
         ok = "now.md" in top and not dated and not native
@@ -1335,7 +1421,7 @@ def cmd_queue_reconcile(a):
         if it["reason"] != "stage-unknown":
             p = rclone(["lsjson", "clients:%s/%s" % (folder, KB), "-R", "--files-only", "--no-modtime"])
             if p.returncode == 0:
-                entries = [{"Path": e["Path"], "MimeType": e.get("MimeType", "")} for e in json.loads(p.stdout or "[]") or []]
+                entries = [{"Path": e["Path"], "MimeType": e.get("MimeType", ""), "Size": e.get("Size")} for e in json.loads(p.stdout or "[]") or []]
         ok, why = queue_row_resolved(it["reason"], entries, stages.get(folder) or brows.get(fid_of.get(folder)), folder in dups)
         if ok:
             it["status"], it["resolved_on"], it["resolved_by"] = "resolved", today, "live check: " + why
@@ -1452,6 +1538,11 @@ ADVICE = {
                   ['/tidy "{c}"   (runs the migration from references/corpus-migration.md)', '/sweep "{c}"']),
     "over-budget": ("current-state.md or now.md is over its size ceiling, so new material cannot be folded in.",
                     ['/tidy "{c}"   (shows what moves where; the nightly run also demotes automatically)', '/sweep "{c}"']),
+    "pending-unreadable": ("A pending-*.json file at the top of the KB folder is not a valid pending sync (no {\"pending\":2,\"id\",\"part\",\"parts\",\"delta\":{...}} envelope), "
+                           "so no run can read or apply it and nothing says why. The run has touched nothing.",
+                           ['/tidy "{c}"   (names the file and the problem; the run does not move it)',
+                            'Move the file to archive/pending-originals-YYYY-MM-DD/ in the KB folder (never delete it), then re-cut its content as a proper pending sync',
+                            '/sweep "{c}"   (confirms the client is clean)']),
     "stage-unknown": ("The run could not determine this client's stage, so it is not swept. It looks the client up on the Accounts board "
                       "by the folder id in the item's Client Folder G Drive link; no item with that folder id, or no Account Status, means no stage. "
                       "The board is the authority for stage, and a person must supply what it lacks.",
@@ -1512,6 +1603,20 @@ def cmd_advise(a):
         for c in r.get("clients", []):
             latest[c["client"]] = (r["run_id"], c)      # only a client's latest record counts: a later clean sweep resolves it
     items = {}
+    # `pending-unreadable` is carried by a maintainer-note (the skill's reason list has no such code). It stands while the
+    # latest run that mentions the client still raised it: a later run that no longer finds the file stops raising it.
+    last_run_of, raised = {}, {}
+    for r in recs:
+        for c in r.get("clients", []):
+            last_run_of[c["client"]] = r["run_id"]
+        for e in r.get("events", []):
+            if e.get("kind") == "maintainer-note" and ": pending-unreadable:" in e.get("detail", ""):
+                who = e["detail"].split(":")[0].strip()
+                last_run_of[who] = r["run_id"]
+                raised[who] = r["run_id"]
+    for who, run in raised.items():
+        if last_run_of.get(who) == run:
+            items[(who, "pending-unreadable")] = run
     for client, (run, c) in latest.items():
         if c.get("outcome") == "swept" and not [f for f in c.get("flags", []) if f in ADVICE]:
             continue
@@ -1575,6 +1680,55 @@ def cmd_advise(a):
         lines.append("Tidy queue: %d open, %d older than 7 days (full list: corpus-runs/tidy-queue.md in Wisely Shared Config)." % (len(openq), len(old)))
     out_text = "\n".join(lines).rstrip() or "Nothing to resolve in this window."
     out({"ok": True, "records": len(recs), "text": out_text})
+
+
+# ---------------------------------------------------------------- manifest-fill
+def drive_meta_from_listing(listing):
+    """`rclone lsjson -R --files-only` entries -> {file id: {name, modifiedTime, path}} (path is from the client folder).
+    rclone lists no trashed files, so a manifest id missing from the map reads as not found."""
+    return {e["ID"]: {"name": e.get("Name") or e["Path"].split("/")[-1], "modifiedTime": e.get("ModTime") or "", "path": e["Path"]}
+            for e in listing if e.get("ID") and e.get("Path") and not e.get("IsDir")}
+
+
+def manifest_fill_report(text, listing):
+    """(report, new_text|None) for one manifest text and one client-folder listing. Pure: nothing is read or written."""
+    import manifest_fill as mf
+    m = json.loads(text)
+    edits, skipped = mf.plan_edits(m.get("sources", []), drive_meta_from_listing(listing))
+    rep = {"drive_rows": sum(1 for r in m.get("sources", []) if isinstance(r, dict) and r.get("type") == "drive"),
+           "edits": edits, "skipped": skipped}
+    return rep, (mf.apply_edits(text, edits) if edits else None)
+
+
+def cmd_manifest_fill(a):
+    """Fill title, location and modifiedTime on Drive rows of a client's staged source-manifest.json from Drive (Tier 1: a rule
+    decides). Dry run prints the edits. --apply writes the edited manifest to a scratch file and stops: the existing undo-copy
+    helper (`undo`) is bound to a run record that only `begin` creates, and a per-client job must never start a run, so this
+    never writes into the staged KB or Drive. Not part of the nightly prompt."""
+    mp = os.path.join(kb_of(a.client), "source-manifest.json")
+    if not os.path.isfile(mp):
+        out({"ok": False, "error": "no staged source-manifest.json for %s: stage the client first (corpus_stage.py pull --add)" % a.client}, 3)
+    text = open(mp, encoding="utf-8").read()
+    p = rclone(["lsjson", "clients:%s" % a.client, "-R", "--files-only", "--no-mimetype"])
+    if p.returncode != 0:
+        out({"ok": False, "error": "lsjson failed: " + p.stderr.strip()[-300:]}, 3)
+    import manifest_fill as mf
+    try:
+        rep, new = manifest_fill_report(text, json.loads(p.stdout or "[]"))
+    except (mf.ManifestFillError, ValueError) as e:
+        out({"ok": False, "error": "manifest-fill refused: %s" % e}, 3)
+    res = {"ok": True, "client": a.client, "dry_run": not a.apply, **rep}
+    if a.apply and new is not None:
+        d = os.path.join(work(), "manifest-fill", re.sub(r"[^A-Za-z0-9._-]+", "_", a.client))
+        os.makedirs(d, exist_ok=True)
+        np = os.path.join(d, "source-manifest.json")
+        open(np, "w", encoding="utf-8").write(new)
+        res["new_text_path"] = np
+        res["note"] = ("Not written to the KB: no run-free undo-copy helper exists. Review the new text against the staged manifest, "
+                       "then publish it as a pending sync's manifest_rows or through a session that holds the skill's undo copy.")
+    elif a.apply:
+        res["note"] = "nothing to fill"
+    out(res)
 
 
 def cmd_finish(a):
@@ -1695,7 +1849,9 @@ def cmd_tidy(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
-    p = sp.add_parser("begin"); p.add_argument("--mode", choices=["changed", "nightly"], default="changed"); p.set_defaults(f=cmd_begin)
+    p = sp.add_parser("begin"); p.add_argument("--mode", choices=["changed", "nightly"], default="changed")
+    p.add_argument("--i-am-the-scheduled-run", action="store_true", help="the scheduled hourly or nightly run only (or set CORPUS_SCHEDULED_RUN=1)")
+    p.set_defaults(f=cmd_begin)
     sp.add_parser("discover").set_defaults(f=cmd_discover)
     p = sp.add_parser("stages-from-board"); p.add_argument("--file", required=True); p.set_defaults(f=cmd_stages)
     sp.add_parser("maintenance").set_defaults(f=cmd_maintenance)
@@ -1718,6 +1874,7 @@ def main():
     p = sp.add_parser("tidy-plan"); p.add_argument("--cap", type=int, default=40); p.set_defaults(f=cmd_tidy_plan)
     p = sp.add_parser("tidy"); p.add_argument("client"); p.add_argument("--apply", action="store_true")
     p.add_argument("--cap", type=int, default=40); p.add_argument("--today"); p.set_defaults(f=cmd_tidy)
+    p = sp.add_parser("manifest-fill"); p.add_argument("client"); p.add_argument("--apply", action="store_true"); p.set_defaults(f=cmd_manifest_fill)
     p = sp.add_parser("finish"); p.add_argument("--no-push", action="store_true"); p.set_defaults(f=cmd_finish)
     a = ap.parse_args()
     if getattr(a, "client", None):

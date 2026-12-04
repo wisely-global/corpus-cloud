@@ -879,5 +879,268 @@ class TidyPlan(unittest.TestCase):
         self.assertEqual([o["path"] for o in out["ops"]], ["a.md", "b.md"])
 
 
+class OverBudgetReconcile(unittest.TestCase):
+    def files(self, cs, now=None, extra=()):
+        f = [{"Path": "current-state.md", "Size": cs}, {"Path": "source-manifest.json", "Size": 900}, {"Path": "changelog.md", "Size": 5000}]
+        if now is not None:
+            f.append({"Path": "now.md", "Size": now})
+        return f + list(extra)
+
+    def r(self, files, dup=False):
+        return cr.queue_row_resolved("over-budget", files, None, dup)
+
+    def test_within_both_ceilings_closes_the_row(self):
+        self.assertTrue(self.r(self.files(11000, 9000))[0])
+        self.assertTrue(self.r(self.files(8200))[0])          # now.md is optional
+
+    def test_over_a_ceiling_keeps_it_open(self):
+        self.assertFalse(self.r(self.files(11001, 100))[0])    # the 2,000 B headroom counts: 13,000 - 2,000
+        self.assertFalse(self.r(self.files(9000, 9001))[0])
+        self.assertIn("11001", self.r(self.files(11001))[1])
+
+    def test_unclear_keeps_it_open(self):
+        self.assertFalse(self.r([{"Path": "now.md", "Size": 10}])[0])                              # no current-state.md
+        self.assertFalse(self.r(self.files(None))[0])                                              # no Size
+        self.assertFalse(self.r(self.files(-1))[0])                                                # native Google file
+        self.assertFalse(self.r(self.files(5000, 5000, [{"Path": "now (1).md", "Size": 5}]))[0])   # a twin
+        self.assertFalse(self.r(self.files(5000, 5000, [{"Path": "current-state (2).md", "Size": 1}]))[0])
+        self.assertFalse(self.r(self.files(5000, 5000), dup=True)[0])                              # two top-level folders
+        self.assertFalse(cr.queue_row_resolved("over-budget", None, None, False)[0])               # no corpus folder
+        self.assertFalse(self.r(self.files(True))[0])
+
+    def test_only_top_level_files_count(self):
+        # an archived old, big copy does not matter; a nested now.md is not the live one
+        self.assertTrue(self.r(self.files(5000, 5000, [{"Path": "archive/current-state 2026-10-01 v3.md", "Size": 19000},
+                                                      {"Path": "archive/now.md", "Size": 99999}]))[0])
+
+    def test_the_reason_is_in_the_reconcile_list(self):
+        self.assertIn("over-budget", cr.RECONCILE_REASONS)
+
+
+class PendingUnreadable(unittest.TestCase):
+    def kb(self, files):
+        import tempfile
+        d = tempfile.mkdtemp()
+        for n, body in files.items():
+            open(os.path.join(d, n), "w").write(body)
+        return d
+
+    GOOD = json.dumps({"pending": 2, "id": "2026-12-01-owen-1400", "part": 1, "parts": 1, "delta": {"member": "o@x.com", "summary": "s"}})
+
+    def test_valid_envelopes_and_the_failure_record_are_not_flagged(self):
+        kb = self.kb({"pending-2026-12-01-owen-1400.json": self.GOOD, "pending-failures.json": "{}",
+                      "pending-2026-12-01-owen-1400-p2.json": self.GOOD, "notes.json": "not json"})
+        self.assertEqual(cr.invalid_pending_files(kb), [])
+
+    def test_a_hand_written_note_is_flagged_by_name_with_the_reason(self):
+        kb = self.kb({"pending-2026-12-01-owen-1400.json": json.dumps({"summary": "met Owen", "facts": ["a"]}),
+                      "pending-ok.json": self.GOOD, "pending-bad-json.json": "{oops", "pending-list.json": "[1]",
+                      "pending-delta-str.json": json.dumps({"pending": 2, "delta": "x"})})
+        bad = dict(cr.invalid_pending_files(kb))
+        self.assertEqual(sorted(bad), ["pending-2026-12-01-owen-1400.json", "pending-bad-json.json", "pending-delta-str.json", "pending-list.json"])
+        self.assertIn("no pending envelope", bad["pending-2026-12-01-owen-1400.json"])
+        self.assertIn("not readable JSON", bad["pending-bad-json.json"])
+        self.assertIn("not an object", bad["pending-delta-str.json"])
+
+    def test_a_file_the_skill_would_apply_is_never_flagged(self):
+        # sync.py pending_files accepts anything with "delta" (id and parts are optional there)
+        kb = self.kb({"pending-x.json": json.dumps({"delta": {"summary": "s"}})})
+        self.assertEqual(cr.invalid_pending_files(kb), [])
+
+    def test_nothing_is_moved_or_deleted(self):
+        kb = self.kb({"pending-a.json": "{}"})
+        cr.invalid_pending_files(kb)
+        self.assertEqual(os.listdir(kb), ["pending-a.json"])
+
+    def test_missing_folder_and_subfolders_are_ignored(self):
+        self.assertEqual(cr.invalid_pending_files("/nonexistent/kb"), [])
+        kb = self.kb({})
+        os.makedirs(os.path.join(kb, "archive", "pending-applied"))
+        open(os.path.join(kb, "archive", "pending-applied", "pending-z.json"), "w").write("{}")
+        self.assertEqual(cr.invalid_pending_files(kb), [])
+
+    def test_the_note_names_files_only(self):
+        seen = []
+        orig, cr.event = cr.event, lambda k, d: seen.append((k, d))
+        try:
+            cr.note_unreadable_pending("Prime100", [("pending-2026-12-01-owen-1400.json", "no pending envelope")])
+            cr.note_unreadable_pending("Prime100", [])
+        finally:
+            cr.event = orig
+        self.assertEqual(seen, [("maintainer-note", "Prime100: pending-unreadable: pending-2026-12-01-owen-1400.json")])
+
+    def test_advice_has_the_owner_facing_text_and_commands(self):
+        meaning, cmds = cr.ADVICE["pending-unreadable"]
+        self.assertIn("envelope", meaning)
+        self.assertTrue(any("/tidy" in c and "{c}" in c for c in cmds))
+        self.assertTrue(any("archive/pending-originals-YYYY-MM-DD/" in c for c in cmds))
+
+    def advise(self, recs):
+        import tempfile, io, contextlib, argparse
+        tmp = tempfile.mkdtemp()
+        os.environ["STAGE_ROOT"] = tmp
+        os.environ["CORPUS_WORK"] = os.path.join(tmp, "work")
+        os.makedirs(cr.runs_dir())
+        for r in recs:
+            open(os.path.join(cr.runs_dir(), r["run_id"] + ".md"), "w").write("# r\n<!-- run-data: %s -->\n" % json.dumps(r))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            try:
+                cr.cmd_advise(argparse.Namespace(run=None, hours=24))
+            except SystemExit:
+                pass
+        return json.loads(buf.getvalue())["text"]
+
+    def test_advise_shows_it_while_the_latest_run_still_raised_it(self):
+        note = {"kind": "maintainer-note", "detail": "Prime100: pending-unreadable: pending-2026-12-01-owen-1400.json"}
+        t = self.advise([{"run_id": "run-1", "started": cr.now_iso(), "clients": [], "events": [note]}])
+        self.assertIn("Prime100  [pending-unreadable]", t)
+        self.assertIn('/tidy "Prime100"', t)
+        self.assertIn("pending-2026-12-01-owen-1400.json", t)
+
+    def test_advise_drops_it_once_a_later_run_swept_the_client_clean(self):
+        note = {"kind": "maintainer-note", "detail": "Prime100: pending-unreadable: pending-x.json"}
+        t = self.advise([{"run_id": "run-1", "started": cr.now_iso(), "clients": [], "events": [note]},
+                         {"run_id": "run-2", "started": cr.now_iso(), "clients": [{"client": "Prime100", "outcome": "swept"}], "events": []}])
+        self.assertNotIn("pending-unreadable", t)
+
+
+class ManifestFillCmd(unittest.TestCase):
+    ROW = {"type": "drive", "id": "F1", "title": "Brief.docx", "ingested": "2026-11-01"}
+    LISTING = [{"ID": "F1", "Name": "Brief.docx", "Path": "Proposals/Brief.docx", "ModTime": "2026-11-20T01:02:03.456Z", "IsDir": False},
+               {"ID": "F2", "Name": "x.pdf", "Path": "x.pdf", "ModTime": "2026-11-21T00:00:00Z"},
+               {"ID": "D", "Name": "Proposals", "Path": "Proposals", "IsDir": True}]
+
+    def text(self, rows):
+        return "{\n\"corpus_version\": 3,\n\"sources\": [\n%s\n]\n}\n" % ",\n".join(json.dumps(r) for r in rows)
+
+    def test_meta_from_a_listing_skips_folders(self):
+        m = cr.drive_meta_from_listing(self.LISTING)
+        self.assertEqual(sorted(m), ["F1", "F2"])
+        self.assertEqual(m["F1"]["path"], "Proposals/Brief.docx")
+
+    def test_report_and_new_text(self):
+        gone = {"type": "drive", "id": "NOPE", "ingested": "2026-11-01"}
+        rep, new = cr.manifest_fill_report(self.text([self.ROW, gone]), self.LISTING)
+        self.assertEqual(rep["drive_rows"], 2)
+        self.assertEqual(rep["edits"][0]["set"], {"location": "Proposals", "modifiedTime": "2026-11-20T01:02:03Z"})
+        self.assertEqual(rep["skipped"], [{"index": 1, "id": "NOPE", "why": "not-found"}])
+        self.assertEqual(json.loads(new)["sources"][0]["location"], "Proposals")
+        self.assertEqual(json.loads(new)["sources"][1], gone)
+
+    def test_nothing_to_fill_gives_no_text(self):
+        rep, new = cr.manifest_fill_report(self.text([dict(self.ROW, location="P", modifiedTime="2026-01-01T00:00:00Z")]), self.LISTING)
+        self.assertEqual((rep["edits"], new), ([], None))
+
+    def run_cmd(self, apply, rows=None):
+        import tempfile, io, contextlib, argparse
+        from unittest import mock
+        tmp = tempfile.mkdtemp()
+        os.environ["STAGE_ROOT"] = tmp
+        os.environ["CORPUS_WORK"] = os.path.join(tmp, "work")
+        kb = cr.kb_of("Acme")
+        os.makedirs(kb)
+        mp = os.path.join(kb, "source-manifest.json")
+        before = self.text(rows or [self.ROW])
+        open(mp, "w").write(before)
+        calls = []
+
+        def fake_rclone(args):
+            calls.append(args)
+            return mock.Mock(returncode=0, stdout=json.dumps(self.LISTING), stderr="")
+        buf = io.StringIO()
+        with mock.patch.object(cr, "rclone", fake_rclone), contextlib.redirect_stdout(buf):
+            try:
+                cr.cmd_manifest_fill(argparse.Namespace(client="Acme", apply=apply))
+            except SystemExit:
+                pass
+        self.assertEqual(open(mp).read(), before)           # the staged manifest is never touched
+        return json.loads(buf.getvalue()), calls
+
+    def test_dry_run_prints_edits_and_writes_nothing(self):
+        res, calls = self.run_cmd(False)
+        self.assertTrue(res["dry_run"])
+        self.assertEqual(len(res["edits"]), 1)
+        self.assertNotIn("new_text_path", res)
+        self.assertEqual(calls[0][:2], ["lsjson", "clients:Acme"])
+        self.assertIn("--files-only", calls[0])
+
+    def test_apply_writes_only_a_scratch_copy_and_says_so(self):
+        res, _ = self.run_cmd(True)
+        self.assertFalse(res["dry_run"])
+        self.assertEqual(json.load(open(res["new_text_path"]))["sources"][0]["location"], "Proposals")
+        self.assertIn("Not written to the KB", res["note"])
+
+    def test_a_missing_manifest_is_an_error_not_a_crash(self):
+        import tempfile, io, contextlib, argparse
+        os.environ["STAGE_ROOT"] = tempfile.mkdtemp()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), self.assertRaises(SystemExit) as c:
+            cr.cmd_manifest_fill(argparse.Namespace(client="Nobody", apply=False))
+        self.assertEqual(c.exception.code, 3)
+
+
+class BeginGuard(unittest.TestCase):
+    def begin(self, env=None, flag=False):
+        import io, contextlib, argparse
+        from unittest import mock
+        buf = io.StringIO()
+        e = {k: v for k, v in os.environ.items() if k != cr.SCHEDULED_ENV}
+        e.update(env or {})
+
+        def boom(args):
+            raise AssertionError("begin did work before the guard")
+        with mock.patch.dict(os.environ, e, clear=True), mock.patch.object(cr, "skill", lambda: None), \
+                mock.patch.object(cr, "rclone", boom), contextlib.redirect_stdout(buf), self.assertRaises(SystemExit) as c:
+            cr.cmd_begin(argparse.Namespace(mode="changed", i_am_the_scheduled_run=flag))
+        return c.exception.code, json.loads(buf.getvalue())
+
+    def test_refuses_without_a_signal_and_does_no_work(self):
+        code, res = self.begin()
+        self.assertEqual(code, 3)
+        self.assertFalse(res["ok"])
+        self.assertIn("CORPUS_SCHEDULED_RUN=1", res["error"])
+        self.assertIn("--i-am-the-scheduled-run", res["error"])
+
+    def test_only_the_value_1_counts(self):
+        for v in ("", "0", "true", "yes"):
+            self.assertEqual(self.begin({cr.SCHEDULED_ENV: v})[0], 3)
+            self.assertIn("refusing", self.begin({cr.SCHEDULED_ENV: v})[1]["error"])
+
+    def test_the_env_var_or_the_flag_lets_it_through_to_its_own_checks(self):
+        # past the guard the next failure is the (patched-out) skill check, not the refusal
+        for kw in ({"env": {cr.SCHEDULED_ENV: "1"}}, {"flag": True}):
+            code, res = self._past(**kw)
+            self.assertEqual(code, 3)
+            self.assertIn("client-corpus skill not available", res["error"])
+            self.assertNotIn("refusing", res["error"])
+
+    def _past(self, env=None, flag=False):
+        import io, contextlib, argparse
+        from unittest import mock
+        buf = io.StringIO()
+        e = {k: v for k, v in os.environ.items() if k != cr.SCHEDULED_ENV}
+        e.update(env or {})
+        with mock.patch.dict(os.environ, e, clear=True), mock.patch.object(cr, "skill", lambda: None), \
+                mock.patch.object(cr, "rclone", lambda a: mock.Mock(stdout="clients: ops:")), \
+                contextlib.redirect_stdout(buf), self.assertRaises(SystemExit) as c:
+            cr.cmd_begin(argparse.Namespace(mode="changed", i_am_the_scheduled_run=flag))
+        return c.exception.code, json.loads(buf.getvalue())
+
+    def test_the_flag_exists_on_the_command_line(self):
+        from unittest import mock
+        with mock.patch.object(sys, "argv", ["corpus_run.py", "begin", "--i-am-the-scheduled-run"]), \
+                mock.patch.object(cr, "cmd_begin", lambda a: setattr(sys.modules[__name__], "_seen", a.i_am_the_scheduled_run)):
+            cr.main()
+        self.assertTrue(_seen)
+
+    def test_the_job_prompts_carry_the_signal_and_cc_env_does_not(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        for f in ("job-prompt.md", "job-prompt-nightly.md"):
+            self.assertIn("CORPUS_SCHEDULED_RUN=1 R begin", open(os.path.join(here, f)).read(), f)
+        self.assertNotIn("CORPUS_SCHEDULED_RUN", open(os.path.join(here, "cc-env.sh")).read())
+        self.assertNotIn("R begin", open(os.path.join(here, "job-prompt-gmail-sweep.md")).read())
+
+
 if __name__ == "__main__":
     unittest.main()

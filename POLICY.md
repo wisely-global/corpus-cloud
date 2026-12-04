@@ -126,11 +126,20 @@ status), that is a missing fact and goes to a person, with the steps above.
 | `R tidy`: native Google files, same-path duplicates (identical, superset, clean JSON merge), dated history | Staging by folder id (so a client with two same-name folders could be swept before the merge) |
 | `R merge-folders`: two same-name top-level folders where the board links exactly one: contents move into the linked folder, the emptied twin is archived inside it, clashing files are left and named on the card. Conflict cards: duplicate Accounts items, duplicate folders the board cannot decide, unknown Account Status | Merging the contents of two Accounts items (a person does it, from the card's steps) |
 | `R promote`: shadow corpus goes live by atomic rename after the checks and the board identity check | Verified end to end on a real build (the first one is OneNZ) |
-| Live check in `R maintenance`: a queue row whose problem is gone is reported as already resolved. `R queue-reconcile` (nightly) closes every open queue row whose problem the live folder no longer shows, resolving the client by registry name or alias (client-list.md read directly, so a new alias works at once) or a unique name prefix | Queue rows for names no source knows ('CMS') stay open, listed with the reason |
+| Live check in `R maintenance`: a queue row whose problem is gone is reported as already resolved. `R queue-reconcile` (nightly) closes every open queue row whose problem the live folder no longer shows (an `over-budget` row when current-state.md is within 11,000 B and now.md within 9,000 B by Drive size; section caps are not visible from sizes), resolving the client by registry name or alias (client-list.md read directly, so a new alias works at once) or a unique name prefix | Queue rows for names no source knows ('CMS') stay open, listed with the reason |
 | Stale queue rows for a failure list with nothing pending; re-runnable `finish`; retried read-back on push | Pointer repair when a file a manifest row names has moved |
 | | Collapsing duplicate **core** files, and current-state forks (flagged today) |
 | | Text (non-JSON) merges beyond "one contains the other" |
 | | Expiring old undo folders: the nightly trashes them through the connector, but rclone creates them, so the connector probably cannot (not yet seen to fail; the first expiry will show it). They should be moved by `R tidy`-style moves instead. |
+
+## Pending files that are not a delta
+
+A `pending-*.json` at the top of a KB folder that has no pending envelope (`{"pending":2,"id","part","parts","delta":{...}}`),
+such as a hand-written note, can never be applied and used to sit unseen (Prime100, December 2026). It is a Tier 3
+hand-off with a stated question, reason code `pending-unreadable`: the run names the file, changes nothing, and `R advise`
+says what to do. The owner runs `/tidy "CLIENT"`, or moves the file to `archive/pending-originals-YYYY-MM-DD/` (move, never
+delete) and re-cuts its content as a proper pending sync. The run does not move it: whether the note's content matters is
+the owner's call.
 
 ## Measuring it
 
