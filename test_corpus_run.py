@@ -1080,5 +1080,67 @@ class ManifestFillCmd(unittest.TestCase):
         self.assertEqual(c.exception.code, 3)
 
 
+class BeginGuard(unittest.TestCase):
+    def begin(self, env=None, flag=False):
+        import io, contextlib, argparse
+        from unittest import mock
+        buf = io.StringIO()
+        e = {k: v for k, v in os.environ.items() if k != cr.SCHEDULED_ENV}
+        e.update(env or {})
+
+        def boom(args):
+            raise AssertionError("begin did work before the guard")
+        with mock.patch.dict(os.environ, e, clear=True), mock.patch.object(cr, "skill", lambda: None), \
+                mock.patch.object(cr, "rclone", boom), contextlib.redirect_stdout(buf), self.assertRaises(SystemExit) as c:
+            cr.cmd_begin(argparse.Namespace(mode="changed", i_am_the_scheduled_run=flag))
+        return c.exception.code, json.loads(buf.getvalue())
+
+    def test_refuses_without_a_signal_and_does_no_work(self):
+        code, res = self.begin()
+        self.assertEqual(code, 3)
+        self.assertFalse(res["ok"])
+        self.assertIn("CORPUS_SCHEDULED_RUN=1", res["error"])
+        self.assertIn("--i-am-the-scheduled-run", res["error"])
+
+    def test_only_the_value_1_counts(self):
+        for v in ("", "0", "true", "yes"):
+            self.assertEqual(self.begin({cr.SCHEDULED_ENV: v})[0], 3)
+            self.assertIn("refusing", self.begin({cr.SCHEDULED_ENV: v})[1]["error"])
+
+    def test_the_env_var_or_the_flag_lets_it_through_to_its_own_checks(self):
+        # past the guard the next failure is the (patched-out) skill check, not the refusal
+        for kw in ({"env": {cr.SCHEDULED_ENV: "1"}}, {"flag": True}):
+            code, res = self._past(**kw)
+            self.assertEqual(code, 3)
+            self.assertIn("client-corpus skill not available", res["error"])
+            self.assertNotIn("refusing", res["error"])
+
+    def _past(self, env=None, flag=False):
+        import io, contextlib, argparse
+        from unittest import mock
+        buf = io.StringIO()
+        e = {k: v for k, v in os.environ.items() if k != cr.SCHEDULED_ENV}
+        e.update(env or {})
+        with mock.patch.dict(os.environ, e, clear=True), mock.patch.object(cr, "skill", lambda: None), \
+                mock.patch.object(cr, "rclone", lambda a: mock.Mock(stdout="clients: ops:")), \
+                contextlib.redirect_stdout(buf), self.assertRaises(SystemExit) as c:
+            cr.cmd_begin(argparse.Namespace(mode="changed", i_am_the_scheduled_run=flag))
+        return c.exception.code, json.loads(buf.getvalue())
+
+    def test_the_flag_exists_on_the_command_line(self):
+        from unittest import mock
+        with mock.patch.object(sys, "argv", ["corpus_run.py", "begin", "--i-am-the-scheduled-run"]), \
+                mock.patch.object(cr, "cmd_begin", lambda a: setattr(sys.modules[__name__], "_seen", a.i_am_the_scheduled_run)):
+            cr.main()
+        self.assertTrue(_seen)
+
+    def test_the_job_prompts_carry_the_signal_and_cc_env_does_not(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        for f in ("job-prompt.md", "job-prompt-nightly.md"):
+            self.assertIn("CORPUS_SCHEDULED_RUN=1 R begin", open(os.path.join(here, f)).read(), f)
+        self.assertNotIn("CORPUS_SCHEDULED_RUN", open(os.path.join(here, "cc-env.sh")).read())
+        self.assertNotIn("R begin", open(os.path.join(here, "job-prompt-gmail-sweep.md")).read())
+
+
 if __name__ == "__main__":
     unittest.main()

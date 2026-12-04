@@ -5,7 +5,7 @@ The judgement parts of a run (reading Drive documents, summarising, composing sw
 reading the Accounts board, sending board write-backs, email and Slack) stay with the agent.
 This tool does the repeated mechanical parts, in the order a run needs them, and prints JSON.
 
-  begin [--mode changed|nightly]  check rclone/skill, stage Wisely Shared Config, start the run record
+  begin [--mode changed|nightly]  (scheduled runs only: CORPUS_SCHEDULED_RUN=1) check rclone/skill, stage Wisely Shared Config, start the run record
   discover                   one Drive listing: files changed since the last run + pending syncs
                              (nightly: also every client with manifest activity in the last 90 days)
   stages-from-board --file F turn a saved Accounts board read into stages.json for the candidates
@@ -171,7 +171,20 @@ def short_of(client):
 
 
 # ---------------------------------------------------------------- begin
+SCHEDULED_ENV = "CORPUS_SCHEDULED_RUN"
+
+
+def scheduled_run_signal(a):
+    """True only when the caller says it is the scheduled hourly or nightly run: env CORPUS_SCHEDULED_RUN=1 (put on the
+    `R begin` line of the job prompts, not in cc-env.sh, which every session sources) or --i-am-the-scheduled-run."""
+    return os.environ.get(SCHEDULED_ENV) == "1" or bool(getattr(a, "i_am_the_scheduled_run", False))
+
+
 def cmd_begin(a):
+    if not scheduled_run_signal(a):
+        out({"ok": False, "error": "begin starts an org-wide run record and belongs to the scheduled hourly and nightly runs only; "
+                                   "refusing because neither %s=1 nor --i-am-the-scheduled-run is present. For one client use tidy, "
+                                   "queue-reconcile, manifest-fill or the skill's scripts (CLAUDE.md)." % SCHEDULED_ENV}, 3)
     probs = []
     if not skill() or not os.path.exists(os.path.join(skill(), "scripts", "unattended.py")):
         probs.append("client-corpus skill not available")
@@ -1836,7 +1849,9 @@ def cmd_tidy(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
-    p = sp.add_parser("begin"); p.add_argument("--mode", choices=["changed", "nightly"], default="changed"); p.set_defaults(f=cmd_begin)
+    p = sp.add_parser("begin"); p.add_argument("--mode", choices=["changed", "nightly"], default="changed")
+    p.add_argument("--i-am-the-scheduled-run", action="store_true", help="the scheduled hourly or nightly run only (or set CORPUS_SCHEDULED_RUN=1)")
+    p.set_defaults(f=cmd_begin)
     sp.add_parser("discover").set_defaults(f=cmd_discover)
     p = sp.add_parser("stages-from-board"); p.add_argument("--file", required=True); p.set_defaults(f=cmd_stages)
     sp.add_parser("maintenance").set_defaults(f=cmd_maintenance)
