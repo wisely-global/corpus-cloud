@@ -43,7 +43,20 @@ def item_url(item):
     return item.get("url") or ""
 
 
-def parse_items(raw_items, re_folder=r"/folders/([A-Za-z0-9_-]+)"):
+_FOLDERS_RE = re.compile(r"/folders/([A-Za-z0-9_-]+)")
+_OPEN_ID_RE = re.compile(r"drive\.google\.com/[^\s]*?[?&]id=([A-Za-z0-9_-]+)")
+
+
+def folder_id_from_link(text):
+    """The Drive folder id in an Accounts board link cell, or None. Reads /folders/ID (any /drive/u/N/ form) and the
+    drive.google.com/open?id=ID form that Drive for desktop pastes (Tegel Foods Ltd's link was one, so the run read it as no link
+    and could neither merge its twin folder nor read its stage). A /file/d/ID link names a file, not a folder: not read."""
+    text = str(text or "")
+    m = _FOLDERS_RE.search(text) or _OPEN_ID_RE.search(text)
+    return m.group(1) if m else None
+
+
+def parse_items(raw_items, re_folder=None):
     """Accounts board items (get_board_items_page rows) -> flat dicts."""
     out = []
     for it in raw_items:
@@ -52,11 +65,15 @@ def parse_items(raw_items, re_folder=r"/folders/([A-Za-z0-9_-]+)"):
         # A status with no text is the board's blank default label (label id 5, "" in the column settings): an unset status,
         # not an unknown one. The export shows it as a dict with an index and no label.
         label = st if isinstance(st, str) and st else None
-        m = re.search(re_folder, str(cv.get("link_mm2vffc2") or ""))
+        if re_folder:      # a caller's own pattern still wins
+            m = re.search(re_folder, str(cv.get("link_mm2vffc2") or ""))
+            fid = m.group(1) if m else None
+        else:
+            fid = folder_id_from_link(cv.get("link_mm2vffc2"))
         out.append({"id": str(it.get("id")), "name": it.get("name") or "", "status": label,
                     "status_unreadable": False,
                     "short": cv.get("text_mm8pevdf"), "client_id": cv.get("text_mm8pgmx8"),
-                    "folder_id": m.group(1) if m else None, "url": it.get("url") or "", "created": (it.get("created_at") or "")[:10]})
+                    "folder_id": fid, "url": it.get("url") or "", "created": (it.get("created_at") or "")[:10]})
     return out
 
 
