@@ -802,14 +802,10 @@ def build_conflict_cards(raw_items):
     return cards
 
 
-def cmd_stages(a):
-    """Parse a saved get_board_items_page result of the Accounts board into stages.json, matching on the
-    Client Folder G Drive link's folder id. Stage for a client the board lacks falls back to client-list.md."""
-    import re
+def board_rows_by_folder(items):
+    """Accounts board items (a saved get_board_items_page read) -> ({folder_id: {short, stage, item_id, client_id}}, {folder ids that
+    two items claim}). The stage is the board's Account Status through status-map.json."""
     from corpus_conflicts import folder_id_from_link
-    cands = load("candidates.json", {})
-    raw = json.load(open(a.file))
-    items = raw.get("items", raw) if isinstance(raw, dict) else raw
     byid, dupes = {}, set()
     for it in items:
         cv = it.get("column_values", {})
@@ -819,7 +815,19 @@ def cmd_stages(a):
         if fid in byid:
             dupes.add(fid)
         byid[fid] = {"short": cv.get("text_mm8pevdf") or it.get("name"), "stage": _status_of(cv.get("status"), status_map()),
-                            "item_id": str(it.get("id")), "client_id": cv.get("text_mm8pgmx8")}
+                     "item_id": str(it.get("id")), "client_id": cv.get("text_mm8pgmx8")}
+    return byid, dupes
+
+
+def cmd_stages(a):
+    """Parse a saved get_board_items_page result of the Accounts board into stages.json, matching on the
+    Client Folder G Drive link's folder id. Stage for a client the board lacks falls back to client-list.md."""
+    import re
+    from corpus_conflicts import folder_id_from_link
+    cands = load("candidates.json", {})
+    raw = json.load(open(a.file))
+    items = raw.get("items", raw) if isinstance(raw, dict) else raw
+    byid, dupes = board_rows_by_folder(items)
     # A registered client (Client ID filled) whose board status is blank keeps the stage its corpus brief or the registry already
     # records, so a blank label does not stop it being swept. The board still wins wherever it states a stage.
     reg = {}
@@ -1416,6 +1424,11 @@ def cmd_queue_reconcile(a):
     names = {e["Name"] for e in top}
     fid_of = {e["Name"]: e["ID"] for e in top}
     brows = load("board_rows.json", {}) or {}
+    if a.board_file:      # a fresh read of the Accounts board: its stage for every linked folder, ambiguous (two items) ones left out
+        raw = json.load(open(a.board_file))
+        byid, dupes = board_rows_by_folder(raw.get("items", raw) if isinstance(raw, dict) else raw)
+        brows = {**brows, **{f: r for f, r in byid.items() if f not in dupes}}
+        save("board_rows.json", brows)
     look = folder_lookup(names, rows, stages)
     today, closed, left = _nz_today(), [], []
     for key, it in sorted(q.get("items", {}).items()):
@@ -1430,7 +1443,7 @@ def cmd_queue_reconcile(a):
             p = rclone(["lsjson", "clients:%s/%s" % (folder, KB), "-R", "--files-only", "--no-modtime"])
             if p.returncode == 0:
                 entries = [{"Path": e["Path"], "MimeType": e.get("MimeType", ""), "Size": e.get("Size")} for e in json.loads(p.stdout or "[]") or []]
-        ok, why = queue_row_resolved(it["reason"], entries, stages.get(folder) or brows.get(fid_of.get(folder)), folder in dups)
+        ok, why = queue_row_resolved(it["reason"], entries, (brows.get(fid_of.get(folder)) if a.board_file else None) or stages.get(folder) or brows.get(fid_of.get(folder)), folder in dups)
         if ok:
             it["status"], it["resolved_on"], it["resolved_by"] = "resolved", today, "live check: " + why
             closed.append({"row": key, "why": why})
@@ -1889,7 +1902,7 @@ def main():
     p = sp.add_parser("advise"); p.add_argument("--run"); p.add_argument("--hours", type=float, default=24); p.set_defaults(f=cmd_advise)
     p = sp.add_parser("build-requests"); p.add_argument("--cap", type=int, default=BUILD_REQUEST_CAP); p.set_defaults(f=cmd_build_requests)
     p = sp.add_parser("merge-folders"); p.add_argument("--file", required=True); p.add_argument("--apply", action="store_true"); p.set_defaults(f=cmd_merge_folders)
-    p = sp.add_parser("queue-reconcile"); p.add_argument("--dry-run", action="store_true"); p.set_defaults(f=cmd_queue_reconcile)
+    p = sp.add_parser("queue-reconcile"); p.add_argument("--dry-run", action="store_true"); p.add_argument("--board-file", help="a saved get_board_items_page read of the Accounts board: closes stage-unknown rows for clients it gives a stage"); p.set_defaults(f=cmd_queue_reconcile)
     p = sp.add_parser("seed-client-ids"); p.add_argument("--file"); p.add_argument("--cap", type=int, default=BUILD_REQUEST_CAP); p.add_argument("--commit", nargs="*"); p.set_defaults(f=cmd_seed_client_ids)
     p = sp.add_parser("promote"); p.add_argument("client"); p.add_argument("--dry-run", action="store_true"); p.set_defaults(f=cmd_promote)
     p = sp.add_parser("tidy-plan"); p.add_argument("--cap", type=int, default=40); p.set_defaults(f=cmd_tidy_plan)

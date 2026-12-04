@@ -614,6 +614,38 @@ class QueueReconcile(unittest.TestCase):
         self.assertTrue(cr.queue_row_resolved("stage-unknown", None, {"stage": "client"}, False)[0])
         self.assertFalse(cr.queue_row_resolved("stage-unknown", None, {"stage": ""}, False)[0])
 
+    def test_board_rows_by_folder_maps_status_and_drops_nothing_but_flags_duplicates(self):
+        items = [{"id": 1, "name": "Barfoot & Thompson", "column_values": {"status": "Client", "text_mm8pevdf": "Barfoot", "text_mm8pgmx8": "CL-1",
+                                                                         "link_mm2vffc2": "x - https://drive.google.com/drive/folders/AAA"}},
+                 {"id": 2, "name": "Other", "column_values": {"status": "Past Client", "link_mm2vffc2": "https://drive.google.com/drive/folders/BBB"}},
+                 {"id": 3, "name": "Twin", "column_values": {"status": "Client", "link_mm2vffc2": "https://drive.google.com/drive/folders/BBB"}},
+                 {"id": 4, "name": "No link", "column_values": {"status": "Client"}}]
+        byid, dupes = cr.board_rows_by_folder(items)
+        self.assertEqual(byid["AAA"], {"short": "Barfoot", "stage": "client", "item_id": "1", "client_id": "CL-1"})
+        self.assertEqual((sorted(byid), dupes), (["AAA", "BBB"], {"BBB"}))
+
+    def test_a_board_file_closes_stage_unknown_rows_and_wins_over_a_stale_stages_file(self):
+        import tempfile, io, contextlib, argparse
+        from unittest import mock
+        tmp = tempfile.mkdtemp()
+        os.environ["STAGE_ROOT"] = tmp
+        os.environ["CORPUS_WORK"] = os.path.join(tmp, "work")
+        os.makedirs(cr.runs_dir())
+        json.dump({"items": {"Barfoot|stage-unknown": {"client": "Barfoot", "reason": "stage-unknown", "first_seen": "2026-11-26", "status": "open"}}},
+                  open(os.path.join(cr.runs_dir(), "tidy-queue.json"), "w"))
+        cr.save("stages.json", {"Barfoot & Thompson": {"short": "Barfoot", "stage": ""}})      # stale: no stage
+        bf = os.path.join(tmp, "board.json")
+        json.dump({"items": [{"id": 1, "name": "B", "column_values": {"status": "Client", "text_mm8pevdf": "Barfoot",
+                              "link_mm2vffc2": "https://drive.google.com/drive/folders/AAA"}}]}, open(bf, "w"))
+        top = [{"Name": "Barfoot & Thompson", "ID": "AAA", "IsDir": True}]
+        cp = mock.Mock(returncode=0, stdout=json.dumps(top), stderr="")
+        buf = io.StringIO()
+        with mock.patch.object(cr, "rclone", lambda args: cp), contextlib.redirect_stdout(buf):
+            with self.assertRaises(SystemExit):
+                cr.cmd_queue_reconcile(argparse.Namespace(dry_run=True, board_file=bf))
+        res = json.loads(buf.getvalue())
+        self.assertEqual([c["row"] for c in res["closed"]], ["Barfoot|stage-unknown"])
+
     def test_missing_core_and_old_shape(self):
         self.assertFalse(cr.queue_row_resolved("missing-core", self.f("changelog.md"), None, False)[0])
         self.assertFalse(cr.queue_row_resolved("old-shape", self.f(*self.CORE, "current-state 2026-10-01.md"), None, False)[0])
