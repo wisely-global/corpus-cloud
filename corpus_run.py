@@ -740,18 +740,19 @@ def cmd_stages(a):
     """Parse a saved get_board_items_page result of the Accounts board into stages.json, matching on the
     Client Folder G Drive link's folder id. Stage for a client the board lacks falls back to client-list.md."""
     import re
+    from corpus_conflicts import folder_id_from_link
     cands = load("candidates.json", {})
     raw = json.load(open(a.file))
     items = raw.get("items", raw) if isinstance(raw, dict) else raw
     byid, dupes = {}, set()
     for it in items:
         cv = it.get("column_values", {})
-        m = re.search(r"/folders/([A-Za-z0-9_-]+)", str(cv.get("link_mm2vffc2") or ""))
-        if not m:
+        fid = folder_id_from_link(cv.get("link_mm2vffc2"))
+        if not fid:
             continue
-        if m.group(1) in byid:
-            dupes.add(m.group(1))
-        byid[m.group(1)] = {"short": cv.get("text_mm8pevdf") or it.get("name"), "stage": _status_of(cv.get("status"), status_map()),
+        if fid in byid:
+            dupes.add(fid)
+        byid[fid] = {"short": cv.get("text_mm8pevdf") or it.get("name"), "stage": _status_of(cv.get("status"), status_map()),
                             "item_id": str(it.get("id")), "client_id": cv.get("text_mm8pgmx8")}
     # A registered client (Client ID filled) whose board status is blank keeps the stage its corpus brief or the registry already
     # records, so a blank label does not stop it being swept. The board still wins wherever it states a stage.

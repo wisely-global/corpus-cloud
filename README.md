@@ -23,9 +23,10 @@ what changed goes back.
 | `test_corpus_run.py` | Unit tests for the helpers in `corpus_run.py`. |
 | `test_drive_api.py` | Unit tests for `drive_api.py` (a fake HTTP layer stands in for Google). |
 | `test_corpus_conflicts.py` | Unit tests for the conflict cards, using the Serko and Mossop cases. |
+| `test_apply_skill_patches.py` | Tests the `demote.py` patch against a temp copy of the installed skill (skipped when the skill is absent). |
 | `test_corpus_tidy.py` | Unit tests for `corpus_tidy.py` (a fake Drive stands in for rclone). |
 | `test_corpus_stage.sh` | Offline test (two local folders stand in for the shared drives). Run it after any change to `corpus_stage.py`. |
-| `patches/` | Fixes to the installed client-corpus skill (applied by `apply_skill_patches.py`) that belong in the skill library source (`Chris Skills/Skill Sources/`): `sync-last-sweep`. Each patch is skipped once the installed skill carries the fix itself, so a newer skill release never fails container setup. The daily-digest fix (a failure or dropped flag for a client a later run swept) is upstream as of skill 13.12.0 and no longer patched. |
+| `patches/` | Fixes to the installed client-corpus skill (applied by `apply_skill_patches.py`) that belong in the skill library source (`Chris Skills/Skill Sources/`): `sync-last-sweep`, and a `demote.py` fix (the nightly demotion read the year of a date-style `Version: 2026-08-21 v5` line as the version number and wrote `2027`; it now bumps the real vN, rewrites the line to the `Version: N · DATE` form `sync.py` accepts, and refuses a Version line it cannot read; tests in `test_apply_skill_patches.py`). Each patch is skipped once the installed skill carries the fix itself, so a newer skill release never fails container setup. The daily-digest fix (a failure or dropped flag for a client a later run swept) is upstream as of skill 13.12.0 and no longer patched. |
 
 ## Where it runs
 

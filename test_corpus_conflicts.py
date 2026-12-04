@@ -137,5 +137,27 @@ class State(unittest.TestCase):
         self.assertTrue(f["has_kb"])
 
 
+class FolderLinks(unittest.TestCase):
+    def test_every_form_of_a_folder_link_is_read(self):
+        f = cc.folder_id_from_link
+        self.assertEqual(f("Tegel - https://drive.google.com/drive/folders/1J-bthQO_x?usp=sharing"), "1J-bthQO_x")
+        self.assertEqual(f("https://drive.google.com/drive/u/0/folders/1AbC"), "1AbC")
+        # Drive for desktop pastes this form; Tegel Foods Ltd's board link was one, so the run read it as no link
+        self.assertEqual(f("https://drive.google.com/open?id=1J-bthQOO&usp=drive_fs"), "1J-bthQOO")
+        self.assertEqual(f("https://drive.google.com/drive/folders/1Zz?id=ignored"), "1Zz")
+
+    def test_a_file_link_or_blank_is_not_a_folder(self):
+        f = cc.folder_id_from_link
+        self.assertIsNone(f("https://drive.google.com/file/d/1FILE/view"))
+        self.assertIsNone(f("https://example.com/page?id=123"))
+        self.assertIsNone(f(None))
+        self.assertIsNone(f(""))
+
+    def test_parse_items_reads_an_open_id_link(self):
+        it = raw("7", "Tegel Foods Ltd", "Client", "Tegel", "CL-0210")
+        it["column_values"]["link_mm2vffc2"] = "Tegel Foods Ltd - https://drive.google.com/open?id=1J-bthQOO&usp=drive_fs"
+        self.assertEqual(cc.parse_items([it])[0]["folder_id"], "1J-bthQOO")
+
+
 if __name__ == "__main__":
     unittest.main()
