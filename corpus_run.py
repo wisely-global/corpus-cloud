@@ -1610,6 +1610,64 @@ def _nz_today():
         return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
+def open_queue_folders(items, names, look):
+    """Open tidy-queue rows -> ({Drive folder name: [row keys]}, [row keys no folder could be found for]). A queue row names a client
+    by whatever the run called it ('Mushroom CH', 'EchoTech'); the registry's names and aliases map it to the real folder."""
+    by_folder, unresolved = {}, []
+    for key, it in sorted(items.items()):
+        if it.get("status") != "open":
+            continue
+        folder = resolve_folder(it.get("client"), names, look)
+        if folder:
+            by_folder.setdefault(folder, []).append(key)
+        else:
+            unresolved.append(key)
+    return by_folder, unresolved
+
+
+def summarise_tidy(folder, rows, rep):
+    """One client's dry-run report -> the line the one-approval plan shows."""
+    return {"client": folder, "rows": rows, "planned": rep.get("planned", 0), "flags": [f.get("question") for f in rep.get("flags", [])],
+            "ops": [{"op": o.get("op"), "path": o.get("path"), "why": o.get("why")} for o in rep.get("ops", [])[:50]]}
+
+
+def cmd_tidy_plan(a):
+    """The whole tidy backlog as ONE plan (dry run, writes nothing): every client with an open queue row, what `R tidy CLIENT` would
+    move, the questions only a person can answer, and the rows no folder could be found for. A person approves it once, then runs
+    `R tidy CLIENT --apply` for each client that has operations."""
+    import corpus_stage as cs
+    import corpus_tidy as ct
+    import drive_api
+    qp = os.path.join(runs_dir(), "tidy-queue.json")
+    if not os.path.exists(qp):
+        out({"ok": True, "clients": [], "note": "no tidy queue yet (run corpus_stage.py pull first)"})
+    q = json.load(open(qp))
+    try:
+        rows = json.load(open(os.path.join(root(), OPS, "corpus-index.json"))).get("clients", [])
+    except Exception:  # noqa: BLE001
+        rows = []
+    try:
+        rows = rows + registry_rows(open(os.path.join(root(), OPS, "client-list.md"), encoding="utf-8").read())
+    except Exception:  # noqa: BLE001
+        pass
+    top = json.loads(rclone(["lsjson", "clients:", "--dirs-only", "--no-modtime", "--no-mimetype"]).stdout)
+    names = {e["Name"] for e in top}
+    by_folder, unresolved = open_queue_folders(q.get("items", {}), names, folder_lookup(names, rows, load("stages.json", {}) or {}))
+    drive = ct.RcloneDrive(cs.rc, api=drive_api.DriveApi())
+    plan, errors = [], []
+    for folder, keys in sorted(by_folder.items()):
+        try:
+            plan.append(summarise_tidy(folder, keys, ct.run(folder, drive, _nz_today(), do_apply=False, cap=a.cap)))
+        except Exception as e:  # noqa: BLE001  one unreadable client must not hide the rest of the plan
+            if " folders under " in str(e) and str(e).startswith("0 "):      # no corpus folder at all: nothing to tidy, not a failure
+                plan.append({"client": folder, "rows": keys, "planned": 0, "flags": [], "ops": [], "note": "no Claude Project Knowledge Base folder"})
+            else:
+                errors.append({"client": folder, "error": str(e)[:200]})
+    out({"ok": not errors, "dry_run": True, "clients": plan, "total_ops": sum(c["planned"] for c in plan),
+         "with_questions": [c["client"] for c in plan if c["flags"]], "no_folder_found": unresolved, "errors": errors,
+         "then": "after one approval: R tidy CLIENT --apply for each client with ops, then /sweep CLIENT"})
+
+
 def cmd_tidy(a):
     """Put one client's KB folder right wherever the evidence gives one answer (policy: POLICY.md). Dry run unless --apply.
     Moves only (native Google files out of the KB tree, duplicates, dated history); a real disagreement between two copies
@@ -1657,6 +1715,7 @@ def main():
     p = sp.add_parser("queue-reconcile"); p.add_argument("--dry-run", action="store_true"); p.set_defaults(f=cmd_queue_reconcile)
     p = sp.add_parser("seed-client-ids"); p.add_argument("--file"); p.add_argument("--cap", type=int, default=BUILD_REQUEST_CAP); p.add_argument("--commit", nargs="*"); p.set_defaults(f=cmd_seed_client_ids)
     p = sp.add_parser("promote"); p.add_argument("client"); p.add_argument("--dry-run", action="store_true"); p.set_defaults(f=cmd_promote)
+    p = sp.add_parser("tidy-plan"); p.add_argument("--cap", type=int, default=40); p.set_defaults(f=cmd_tidy_plan)
     p = sp.add_parser("tidy"); p.add_argument("client"); p.add_argument("--apply", action="store_true")
     p.add_argument("--cap", type=int, default=40); p.add_argument("--today"); p.set_defaults(f=cmd_tidy)
     p = sp.add_parser("finish"); p.add_argument("--no-push", action="store_true"); p.set_defaults(f=cmd_finish)

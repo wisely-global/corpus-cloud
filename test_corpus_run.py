@@ -857,5 +857,27 @@ class QueueRowIgnoresUndo(unittest.TestCase):
         self.assertTrue(cr.queue_row_resolved("duplicate-titles", ents, None, False)[0])
         self.assertFalse(cr.queue_row_resolved("duplicate-titles", ents + [{"Path": "now.md"}] * 2, None, False)[0])
 
+class TidyPlan(unittest.TestCase):
+    def test_open_rows_map_to_real_folders_through_aliases_and_skip_closed_ones(self):
+        names = {"Mushroom Creative House Pty Ltd", "Echo Tech", "Sydney Opera House"}
+        look = cr.folder_lookup(names, [{"short_name": "Mushroom CH", "aliases": ["Mushroom CH"], "folder_name": "Mushroom Creative House Pty Ltd"}], {})
+        items = {"Mushroom CH|duplicate-titles": {"client": "Mushroom CH", "status": "open"},
+                 "Mushroom Creative House Pty Ltd|mount-name-mismatch": {"client": "Mushroom Creative House Pty Ltd", "status": "open"},
+                 "Sydney Opera House|mount-name-mismatch": {"client": "Sydney Opera House", "status": "resolved"},
+                 "Nobody|duplicate-titles": {"client": "Nobody", "status": "open"}}
+        by_folder, unresolved = cr.open_queue_folders(items, names, look)
+        self.assertEqual(list(by_folder), ["Mushroom Creative House Pty Ltd"])
+        self.assertEqual(len(by_folder["Mushroom Creative House Pty Ltd"]), 2)
+        self.assertEqual(unresolved, ["Nobody|duplicate-titles"])
+
+    def test_summary_carries_ops_and_the_questions_only_a_person_can_answer(self):
+        rep = {"planned": 2, "flags": [{"question": "Which copy of now.md is right?"}],
+               "ops": [{"op": "move", "path": "a.md", "why": "byte-identical to 1X"}, {"op": "move", "path": "b.md", "why": "superset"}]}
+        out = cr.summarise_tidy("Echo Tech", ["Echo Tech|duplicate-titles"], rep)
+        self.assertEqual(out["planned"], 2)
+        self.assertEqual(out["flags"], ["Which copy of now.md is right?"])
+        self.assertEqual([o["path"] for o in out["ops"]], ["a.md", "b.md"])
+
+
 if __name__ == "__main__":
     unittest.main()
