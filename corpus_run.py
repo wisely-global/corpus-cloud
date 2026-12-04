@@ -20,6 +20,7 @@ This tool does the repeated mechanical parts, in the order a run needs them, and
   record-swept CLIENT        record a client as swept (builds the --file list from the undo folder)
   wrap CLIENT                after a client's writes: maintenance, brief.json, company index
   advise [--run ID|--hours N] a plain-text "how to resolve" block (owner, what it means, commands) for the emails
+  manifest-fill CLIENT [--apply]  fill title/location/modifiedTime on a client's Drive manifest rows from Drive (dry run by default)
   finish [--no-push]         finish the record, fold the tidy queue, push everything to Drive
 
 Environment: STAGE_ROOT (as corpus_stage.py), SKILL_DIR (default: the installed client-corpus
@@ -1668,6 +1669,55 @@ def cmd_advise(a):
     out({"ok": True, "records": len(recs), "text": out_text})
 
 
+# ---------------------------------------------------------------- manifest-fill
+def drive_meta_from_listing(listing):
+    """`rclone lsjson -R --files-only` entries -> {file id: {name, modifiedTime, path}} (path is from the client folder).
+    rclone lists no trashed files, so a manifest id missing from the map reads as not found."""
+    return {e["ID"]: {"name": e.get("Name") or e["Path"].split("/")[-1], "modifiedTime": e.get("ModTime") or "", "path": e["Path"]}
+            for e in listing if e.get("ID") and e.get("Path") and not e.get("IsDir")}
+
+
+def manifest_fill_report(text, listing):
+    """(report, new_text|None) for one manifest text and one client-folder listing. Pure: nothing is read or written."""
+    import manifest_fill as mf
+    m = json.loads(text)
+    edits, skipped = mf.plan_edits(m.get("sources", []), drive_meta_from_listing(listing))
+    rep = {"drive_rows": sum(1 for r in m.get("sources", []) if isinstance(r, dict) and r.get("type") == "drive"),
+           "edits": edits, "skipped": skipped}
+    return rep, (mf.apply_edits(text, edits) if edits else None)
+
+
+def cmd_manifest_fill(a):
+    """Fill title, location and modifiedTime on Drive rows of a client's staged source-manifest.json from Drive (Tier 1: a rule
+    decides). Dry run prints the edits. --apply writes the edited manifest to a scratch file and stops: the existing undo-copy
+    helper (`undo`) is bound to a run record that only `begin` creates, and a per-client job must never start a run, so this
+    never writes into the staged KB or Drive. Not part of the nightly prompt."""
+    mp = os.path.join(kb_of(a.client), "source-manifest.json")
+    if not os.path.isfile(mp):
+        out({"ok": False, "error": "no staged source-manifest.json for %s: stage the client first (corpus_stage.py pull --add)" % a.client}, 3)
+    text = open(mp, encoding="utf-8").read()
+    p = rclone(["lsjson", "clients:%s" % a.client, "-R", "--files-only", "--no-mimetype"])
+    if p.returncode != 0:
+        out({"ok": False, "error": "lsjson failed: " + p.stderr.strip()[-300:]}, 3)
+    import manifest_fill as mf
+    try:
+        rep, new = manifest_fill_report(text, json.loads(p.stdout or "[]"))
+    except (mf.ManifestFillError, ValueError) as e:
+        out({"ok": False, "error": "manifest-fill refused: %s" % e}, 3)
+    res = {"ok": True, "client": a.client, "dry_run": not a.apply, **rep}
+    if a.apply and new is not None:
+        d = os.path.join(work(), "manifest-fill", re.sub(r"[^A-Za-z0-9._-]+", "_", a.client))
+        os.makedirs(d, exist_ok=True)
+        np = os.path.join(d, "source-manifest.json")
+        open(np, "w", encoding="utf-8").write(new)
+        res["new_text_path"] = np
+        res["note"] = ("Not written to the KB: no run-free undo-copy helper exists. Review the new text against the staged manifest, "
+                       "then publish it as a pending sync's manifest_rows or through a session that holds the skill's undo copy.")
+    elif a.apply:
+        res["note"] = "nothing to fill"
+    out(res)
+
+
 def cmd_finish(a):
     s = state()
     rc, d = jpy("unattended.py", ["record", "finish", "--runs-dir", runs_dir(), "--run-id", s["run_id"], "--plan", os.path.join(work(), "plan.json")])
@@ -1809,6 +1859,7 @@ def main():
     p = sp.add_parser("tidy-plan"); p.add_argument("--cap", type=int, default=40); p.set_defaults(f=cmd_tidy_plan)
     p = sp.add_parser("tidy"); p.add_argument("client"); p.add_argument("--apply", action="store_true")
     p.add_argument("--cap", type=int, default=40); p.add_argument("--today"); p.set_defaults(f=cmd_tidy)
+    p = sp.add_parser("manifest-fill"); p.add_argument("client"); p.add_argument("--apply", action="store_true"); p.set_defaults(f=cmd_manifest_fill)
     p = sp.add_parser("finish"); p.add_argument("--no-push", action="store_true"); p.set_defaults(f=cmd_finish)
     a = ap.parse_args()
     if getattr(a, "client", None):

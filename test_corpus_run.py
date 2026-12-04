@@ -1005,5 +1005,80 @@ class PendingUnreadable(unittest.TestCase):
         self.assertNotIn("pending-unreadable", t)
 
 
+class ManifestFillCmd(unittest.TestCase):
+    ROW = {"type": "drive", "id": "F1", "title": "Brief.docx", "ingested": "2026-11-01"}
+    LISTING = [{"ID": "F1", "Name": "Brief.docx", "Path": "Proposals/Brief.docx", "ModTime": "2026-11-20T01:02:03.456Z", "IsDir": False},
+               {"ID": "F2", "Name": "x.pdf", "Path": "x.pdf", "ModTime": "2026-11-21T00:00:00Z"},
+               {"ID": "D", "Name": "Proposals", "Path": "Proposals", "IsDir": True}]
+
+    def text(self, rows):
+        return "{\n\"corpus_version\": 3,\n\"sources\": [\n%s\n]\n}\n" % ",\n".join(json.dumps(r) for r in rows)
+
+    def test_meta_from_a_listing_skips_folders(self):
+        m = cr.drive_meta_from_listing(self.LISTING)
+        self.assertEqual(sorted(m), ["F1", "F2"])
+        self.assertEqual(m["F1"]["path"], "Proposals/Brief.docx")
+
+    def test_report_and_new_text(self):
+        gone = {"type": "drive", "id": "NOPE", "ingested": "2026-11-01"}
+        rep, new = cr.manifest_fill_report(self.text([self.ROW, gone]), self.LISTING)
+        self.assertEqual(rep["drive_rows"], 2)
+        self.assertEqual(rep["edits"][0]["set"], {"location": "Proposals", "modifiedTime": "2026-11-20T01:02:03Z"})
+        self.assertEqual(rep["skipped"], [{"index": 1, "id": "NOPE", "why": "not-found"}])
+        self.assertEqual(json.loads(new)["sources"][0]["location"], "Proposals")
+        self.assertEqual(json.loads(new)["sources"][1], gone)
+
+    def test_nothing_to_fill_gives_no_text(self):
+        rep, new = cr.manifest_fill_report(self.text([dict(self.ROW, location="P", modifiedTime="2026-01-01T00:00:00Z")]), self.LISTING)
+        self.assertEqual((rep["edits"], new), ([], None))
+
+    def run_cmd(self, apply, rows=None):
+        import tempfile, io, contextlib, argparse
+        from unittest import mock
+        tmp = tempfile.mkdtemp()
+        os.environ["STAGE_ROOT"] = tmp
+        os.environ["CORPUS_WORK"] = os.path.join(tmp, "work")
+        kb = cr.kb_of("Acme")
+        os.makedirs(kb)
+        mp = os.path.join(kb, "source-manifest.json")
+        before = self.text(rows or [self.ROW])
+        open(mp, "w").write(before)
+        calls = []
+
+        def fake_rclone(args):
+            calls.append(args)
+            return mock.Mock(returncode=0, stdout=json.dumps(self.LISTING), stderr="")
+        buf = io.StringIO()
+        with mock.patch.object(cr, "rclone", fake_rclone), contextlib.redirect_stdout(buf):
+            try:
+                cr.cmd_manifest_fill(argparse.Namespace(client="Acme", apply=apply))
+            except SystemExit:
+                pass
+        self.assertEqual(open(mp).read(), before)           # the staged manifest is never touched
+        return json.loads(buf.getvalue()), calls
+
+    def test_dry_run_prints_edits_and_writes_nothing(self):
+        res, calls = self.run_cmd(False)
+        self.assertTrue(res["dry_run"])
+        self.assertEqual(len(res["edits"]), 1)
+        self.assertNotIn("new_text_path", res)
+        self.assertEqual(calls[0][:2], ["lsjson", "clients:Acme"])
+        self.assertIn("--files-only", calls[0])
+
+    def test_apply_writes_only_a_scratch_copy_and_says_so(self):
+        res, _ = self.run_cmd(True)
+        self.assertFalse(res["dry_run"])
+        self.assertEqual(json.load(open(res["new_text_path"]))["sources"][0]["location"], "Proposals")
+        self.assertIn("Not written to the KB", res["note"])
+
+    def test_a_missing_manifest_is_an_error_not_a_crash(self):
+        import tempfile, io, contextlib, argparse
+        os.environ["STAGE_ROOT"] = tempfile.mkdtemp()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), self.assertRaises(SystemExit) as c:
+            cr.cmd_manifest_fill(argparse.Namespace(client="Nobody", apply=False))
+        self.assertEqual(c.exception.code, 3)
+
+
 if __name__ == "__main__":
     unittest.main()
