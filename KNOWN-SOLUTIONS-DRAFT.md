@@ -16,7 +16,7 @@ Entries are generic: no client names, board ids or people. Where an answer depen
 reply asks for the detail rather than guessing. Fields follow the spec; "Approved by" and the date stay blank until
 a named approver fills them in.
 
-Reviewer: Chris Upton (named 2026-12-10). No entry is approved until he records a decision.
+Reviewer: Chris Upton (named 2026-12-10). He approved all nine entries on 2026-12-10, as written. Review again by 2027-03-10.
 
 ---
 
@@ -43,7 +43,7 @@ Reviewer: Chris Upton (named 2026-12-10). No entry is approved until he records 
   > Kind regards,
   > Wisely Support
 
-- **Approved by, date:** (blank)
+- **Approved by, date:** Chris Upton, 2026-12-10
 - **Review date:** 2027-03-10
 
 ## KS-02 An automation keeps switching itself off
@@ -67,7 +67,7 @@ Reviewer: Chris Upton (named 2026-12-10). No entry is approved until he records 
   > Kind regards,
   > Wisely Support
 
-- **Approved by, date:** (blank)
+- **Approved by, date:** Chris Upton, 2026-12-10
 - **Review date:** 2027-03-10
 
 ## KS-03 Automations and integrations when a user or vendor account is switched off
@@ -95,7 +95,7 @@ Reviewer: Chris Upton (named 2026-12-10). No entry is approved until he records 
 
 - **Note for the approver:** Check first: the Make point. It comes from a Wisely consultant's reply, not from documentation.
 - **Note for the approver:** If the client says an account was compromised, this is a security incident and the entry does not apply.
-- **Approved by, date:** (blank)
+- **Approved by, date:** Chris Upton, 2026-12-10
 - **Review date:** 2027-03-10
 
 ## KS-04 A board or dashboard is slow with thousands of items
@@ -120,7 +120,7 @@ Reviewer: Chris Upton (named 2026-12-10). No entry is approved until he records 
   > Wisely Support
 
 - **Note for the approver:** The 10,000 and 100,000 board limits are plan limits monday states in its documentation; check them against the client's plan before sending.
-- **Approved by, date:** (blank)
+- **Approved by, date:** Chris Upton, 2026-12-10
 - **Review date:** 2027-03-10
 
 ## KS-05 Make.com warnings, errors and stopped scenarios (details request only)
@@ -145,7 +145,7 @@ Reviewer: Chris Upton (named 2026-12-10). No entry is approved until he records 
 - **Note for the approver:** Not a fix: the reply never says whether action is needed. The board records no fix for any past Make ticket.
 - **Note for the approver:** For the owner, likely causes to check (internal, unverified, from community threads): a deleted or renamed monday column still referenced in a module; a webhook that is not attached to an active scenario; a scenario that failed to initialise; monday or Make service incidents; a scenario switched to on-demand so it never polls (Wisely Shared Resources).
 - **Note for the approver:** What to collect (from a Make community moderator's checklist, unverified): the full scenario, the error message, the module fields and filters, each module's output, and an exported blueprint.
-- **Approved by, date:** (blank)
+- **Approved by, date:** Chris Upton, 2026-12-10
 - **Review date:** 2027-03-10
 
 ## KS-06 Email or calendar sync from Outlook or Gmail stops
@@ -173,7 +173,7 @@ Reviewer: Chris Upton (named 2026-12-10). No entry is approved until he records 
 
 - **Note for the approver:** The past ticket also asked whether CRM tracks email differently from Work Management. This entry does not answer that and the documentation read does not either.
 - **Note for the approver:** A web search also reported that Outlook emails moved by hand can create several items; that came from a search summary only and is not in the entry.
-- **Approved by, date:** (blank)
+- **Approved by, date:** Chris Upton, 2026-12-10
 - **Review date:** 2027-03-10
 
 ## KS-07 A formula or mirror column is blank, NaN or wrong
@@ -200,7 +200,7 @@ Reviewer: Chris Upton (named 2026-12-10). No entry is approved until he records 
   > Wisely Support
 
 - **Note for the approver:** A web search also reported limits on mirror depth and on formulas that use mirror values inside workflows; that came from a search summary only and is not in the entry.
-- **Approved by, date:** (blank)
+- **Approved by, date:** Chris Upton, 2026-12-10
 - **Review date:** 2027-03-10
 
 ## KS-08 Adding board or dashboard owners
@@ -223,7 +223,7 @@ Reviewer: Chris Upton (named 2026-12-10). No entry is approved until he records 
   > Wisely Support
 
 - **Note for the approver:** Granting ownership changes who controls a board. The owner should confirm the requester has authority before acting; the reply does not grant anything.
-- **Approved by, date:** (blank)
+- **Approved by, date:** Chris Upton, 2026-12-10
 - **Review date:** 2027-03-10
 
 ## KS-09 Importing accounts or contacts from Excel or CSV
@@ -248,7 +248,7 @@ Reviewer: Chris Upton (named 2026-12-10). No entry is approved until he records 
   > Wisely Support
 
 - **Note for the approver:** The monday notes do not say what happens to a wrong import or how to undo one, so the reply says nothing about it.
-- **Approved by, date:** (blank)
+- **Approved by, date:** Chris Upton, 2026-12-10
 - **Review date:** 2027-03-10
 
 ---

@@ -314,9 +314,9 @@ board), notifications (Accounts people columns), tier column (Tier, empty is T4)
 1. **Settled 2026-12-10:** the owner rule, the tier hours, the support lead (Owen Bradley) and backup (Shana Bonalos).
 2. **Board changes.** Done 2026-12-10 (see "Board changes needed"). Wisely AI's editor role is temporary: ask the
    owners whether it should stay editor for phase 2 or go back to a role that can only write items.
-3. **Known-solutions library.** A first draft of nine entries is in `KNOWN-SOLUTIONS-DRAFT.md`, with a review page
-   for the reviewer. The reviewer is **Chris Upton** (named 2026-12-10); each entry needs his decision and "approved
-   by" filled in before it is used. Until then no client reply is drafted from a known solution.
+3. **Known-solutions library.** Nine entries in `KNOWN-SOLUTIONS-DRAFT.md`, all approved by Chris Upton on 2026-12-10.
+   They may be used for drafts to staff (never sent to a client by the agent) once phase 3 opens; review by 2027-03-10.
+   KS-03's Make point still rests on a 2024 consultant reply, not documentation.
 5. **Sending as help@.** Needs a route other than the connector, or stays a human step.
 6. **Raw header limits.** Messages with attachments or complex layouts are refused by the connector. Measure how many
    real messages are held for that reason in shadow mode.
