@@ -1,7 +1,7 @@
 {
-  "_note": "Hours per Accounts Tier (column color_mm2q7c7e); an empty Tier counts as T4. null = not decided: no timers are set. Elapsed hours, not business hours. Fill in the numbers once the tier-to-hours mapping is decided.",
-  "T1": {"ack_hours": null, "update_hours": null},
-  "T2": {"ack_hours": null, "update_hours": null},
-  "T3": {"ack_hours": null, "update_hours": null},
-  "T4": {"ack_hours": null, "update_hours": null}
+  "_note": "Hours per Accounts Tier (column color_mm2q7c7e); an empty Tier counts as T4. Set 2026-12-10: T1 4, T2 8, T3 24, T4 48. One response time per tier, used for both the acknowledgement and the first owner update. Elapsed hours, not business hours.",
+  "T1": {"ack_hours": 4, "update_hours": 4},
+  "T2": {"ack_hours": 8, "update_hours": 8},
+  "T3": {"ack_hours": 24, "update_hours": 24},
+  "T4": {"ack_hours": 48, "update_hours": 48}
 }

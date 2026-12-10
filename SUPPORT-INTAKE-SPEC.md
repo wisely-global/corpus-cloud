@@ -102,7 +102,15 @@ that the board does not have are listed under "Board changes needed" and need th
 Add columns for source, category, Gmail thread link, held reason, linked tickets, due, last owner update and resolution
 note; add the `Waiting on client`, `Acknowledged` and `Closed` statuses (or map them onto Open, Working on it and Done,
 and keep the finer status in a new column). The existing `SLA` column holds 4 or 8 on past items; the tier mapping
-below replaces hand entry. These changes belong to the board owners.
+above replaces hand entry.
+
+The user approved changing the board on 2026-12-10. The attempt that day, through the monday connection this
+session has, was **refused with 403 Forbidden on all twelve column creations**, so the connected monday user does
+not have edit rights on the board (its permission is "collaborators"; the owners are Chris Bjorklund and Owen
+Bradley). Nothing was created. Either a board owner makes the user an owner or editor, or an owner adds these
+columns: Ticket status (status, six labels above), Source (status: client, staff-on-behalf), Category (dropdown, the
+eight categories), Gmail thread (link), Gmail message id (text), Held reason (text), Ack due, Update due and Last
+owner update (dates), Resolution note (long text), Linked tickets (connect to this board).
 
 ### Categories
 
@@ -152,17 +160,18 @@ changes who is told:
 `unknown`, notify **Chris Upton** (the Accounts board rule: blank means Chris Upton). Sensitive categories also go to
 the support lead and, for security incidents, the IT manager (see "Held messages and sensitive categories").
 
-**Owner (proposed, not yet confirmed):** the first person set among Wisely CS, then AM, then IC, then Corpus Owners,
-else Chris Upton. The run records this as `owner_proposed` and only suggests it until the user confirms the rule.
+**Owner (confirmed 2026-12-10):** the first person set among Wisely CS, then AM, then IC, then Corpus Owners, else
+Chris Upton. These four are the correct owner fields. The run records the result as `owner_proposed` until the
+status of the Assignee column is agreed (see "Board changes needed").
 
 **Backup and escalation.** The third chase goes to the support lead. A named backup per account is not in the Accounts
 board; until one is chosen, the second miss also goes to the support lead.
 
 **Response times** come from the account's `Tier` column (`color_mm2q7c7e`, labels T1 to T4). **An empty Tier counts
-as T4** (decided 2026-12-10). Hours for each tier are held in `support-sla.json`, which is deliberately all `null`:
-the tier-to-hours mapping is not decided, and while a tier's hours are `null` the run sets no timers and says so in
-the record. Neither the Accounts nor the Contracts board has an SLA column. Hours are elapsed, not business hours,
-until the user decides otherwise. For reference only, past items on the Support Requests board carry an `SLA` of 4 or 8.
+as T4**. Decided 2026-12-10: **T1 4 hours, T2 8, T3 24, T4 48**, held in `support-sla.json`. Each tier has one
+response time, used both for the acknowledgement and for the first owner update. Hours are elapsed, not business
+hours, until the user decides otherwise. Neither the Accounts nor the Contracts board has an SLA column, so the
+mapping lives in the repo. A tier whose hours are `null` sets no timers and says so in the record.
 
 ## Lifecycle and timers
 
@@ -240,6 +249,11 @@ Support Requests board records acknowledgements but no resolutions, so past tick
 Wisely Shared Resources holds platform facts for staff (for example Make, Float and monday automation behaviour),
 which are not client-ready answers and must not be sent to a client as they stand.
 
+**First draft written 2026-12-10 for the user's review:** `KNOWN-SOLUTIONS-DRAFT.md`, five entries (My Work showing
+completed items as overdue; an automation switching itself off; automations when a user is deactivated; a slow
+board or dashboard; Make.com notifications, route only). Four answers rest on monday's help documentation, one on
+what Wisely told a client. All are unapproved.
+
 Consequences: until a named owner approves entries, **no client reply is drafted from a known solution**, and every
 ticket is routed to its owner (rollout phase 3 stays closed). Recurring past topics that would make good first
 entries once someone writes and approves answers: Make.com warning or stopped-scenario notifications (about ten
@@ -278,14 +292,12 @@ Settled on 2026-12-10: ticket store (Support Requests board, with the changes li
 board), notifications (Accounts people columns), tier column (Tier, empty is T4), auto-reply rule (T17), spam bypass
 (IT rule in place for group mail). T06, T19 and T20 are treated as complete for now.
 
-1. **Tier-to-hours mapping.** The Tier column is chosen; the hours for T1 to T4 are not. Fill `support-sla.json`.
-   Until then no timers are set.
-2. **Owner rule.** Confirm the proposed order (Wisely CS, AM, IC, Corpus Owners, then Chris Upton), and name the
-   support lead and any backup.
-3. **Board changes.** The Support Requests owners need to approve the new columns and statuses listed under "Board
-   changes needed". Nothing on the board has been changed.
-4. **Known-solutions library.** Does not exist. Needs a named owner and a first set of approved entries (see
-   "Known-solutions library" for candidate topics). Until then no client reply is drafted from a known solution.
+1. **Support lead and backup.** Name them. The owner rule and the tier hours are settled (2026-12-10).
+2. **Board changes.** The columns and statuses under "Board changes needed" are approved but not made: the monday
+   connection used here has no edit rights on the board (403). A board owner must grant it or add the columns.
+3. **Known-solutions library.** A first draft of five entries is in `KNOWN-SOLUTIONS-DRAFT.md` for the user to
+   review. It needs a named approver, who fills in "approved by" before any entry is used. Until then no client
+   reply is drafted from a known solution.
 5. **Sending as help@.** Needs a route other than the connector, or stays a human step.
 6. **Raw header limits.** Messages with attachments or complex layouts are refused by the connector. Measure how many
    real messages are held for that reason in shadow mode.

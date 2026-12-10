@@ -132,6 +132,18 @@ class Classify(unittest.TestCase):
         self.assertNotIn("update by", si.ack_text(r2))
 
 
+class Config(unittest.TestCase):
+    def test_committed_tier_hours_are_the_decided_ones(self):  # decided 2026-12-10: T1 4, T2 8, T3 24, T4 48
+        cfg = json.load(open(os.path.join(HERE, "support-sla.json")))
+        self.assertEqual([cfg[t]["update_hours"] for t in si.TIERS], [4, 8, 24, 48])
+        self.assertEqual([cfg[t]["ack_hours"] for t in si.TIERS], [4, 8, 24, 48])
+
+    def test_empty_tier_client_gets_48_hours(self):
+        cfg = json.load(open(os.path.join(HERE, "support-sla.json")))
+        r = si.classify(group_msg(), REG, cfg, NOW)           # REG[1] has an empty Tier
+        self.assertEqual((r["tier"], r["update_due"]), ("T4", "2026-12-12T01:00:00Z"))
+
+
 class Cli(unittest.TestCase):
     def test_log_makes_second_run_skip(self):
         with tempfile.TemporaryDirectory() as d:
