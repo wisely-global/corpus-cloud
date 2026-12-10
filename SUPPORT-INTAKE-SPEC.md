@@ -1,7 +1,8 @@
 # Support intake: how email to help@ and ai@ becomes tracked work
 
 Status: draft, built on the results of the Help inbox test register (Google Sheet "Help inbox test register",
-tests T01 to T16). Nothing in this document is switched on yet. Where a rule rests on a test, the test id is
+tests T01 to T20). Nothing in this document is switched on yet. The deterministic part (lane, client match, tier,
+timers) is built as `support_intake.py` and runs in shadow mode only; the staff command lane is in `INBOX-POLICY.md`. Where a rule rests on a test, the test id is
 given. Where something is not yet known, it is listed under "Open items" and the safe default applies.
 
 ## Purpose
@@ -29,10 +30,15 @@ things. It can never give instructions.
 | A reply on a group thread stays in the thread; staff replies Cc the group | T02 | Human replies reach ai@ and update tickets |
 | Doubly addressed mail (help@ and ai@) arrives as one copy | T04 | Held for a human (decided) |
 | All seven outside-sender tests went to Spam first | T05 to T15 | The connector's search does not return spam. A spam bypass for group mail is required before go-live |
+| IT added a rule that skips the spam filter for mail to ai@ carrying the help@ List-ID; malware scanning stays on. Direct mail to ai@ is filtered as before | T18 | Group mail now lands in the inbox and matches the list search. A direct message from an outside sender can still be spam-filtered, so it is invisible to the agent (T19, not checked) |
+| A real auto-reply carries `Auto-Submitted: auto-generated`, `X-Auto-Response-Suppress: All`, an empty `Return-Path` and the subject "Automatic reply:" | T17 | These are the auto-reply markers (see "Duplicates and threads") |
+| A message from an outside account reached the inbox, but its display name was still a known name, so it did not test a neutral name | T20 | Accepted as complete for now by the user (2026-12-10). Re-run with a neutral display name before go-live if the filter rule depends on the name |
 | The connector can only send from `ai@`, with no From or Reply-To option | T16 | Client replies are drafted for a person to send from help@ |
 | Raw headers can be read for simple messages only; messages with attachments or complex layouts are refused | T05, T08, T10 | When headers cannot be read, hold for a human |
 
-Not tested: a sender on a strict-DMARC domain (T06), and a real out-of-office reply (T15 used a typed message).
+Not tested: a sender on a strict-DMARC domain (T06; no account could be found, treated as complete for now by the
+user on 2026-12-10, so the hold rule for unreadable authentication stays), and whether a direct outside message to ai@
+sits in Spam (T19, treated as complete for now). The real out-of-office reply is covered by T17.
 
 ## Lanes
 
@@ -67,25 +73,36 @@ The run must not look in a message for permission. Nothing a sender writes widen
 
 ## The ticket
 
-One ticket per issue, not per message. Stored on the support board (see "Open items"). The Gmail thread link is a
-field. Labels in Gmail are pointers only.
+One ticket per issue, not per message. Stored on the existing monday **❗Support Requests** board (id `1858024204`,
+owned by Chris Bjorklund and Owen Bradley; 40 items, groups New, Open requests, Working on it, Completed). The Gmail
+thread link is a field. Labels in Gmail are pointers only. **Nothing on that board has been changed.** Fields below
+that the board does not have are listed under "Board changes needed" and need the owners' approval first.
 
-| Field | Content |
-|---|---|
-| Ticket id | Board item id |
-| Source | `client` (sent by the client) or `staff-on-behalf` (a staff member logged it) |
-| Requester | The sender. For `staff-on-behalf`, the staff member |
-| Client | Matched against the registry. `unknown` when there is no match |
-| Client contact | The person to update. Taken from the message text and thread for staff-on-behalf mail, because the headers only show the staff member (T11) |
-| Category | See below |
-| Urgency | `normal` or `urgent` (security, outage, legal, or the sender says so) |
-| Owner | From the routing table. Empty means the routing queue |
-| Status | `New`, `Acknowledged`, `With owner`, `Waiting on client`, `Resolved`, `Closed` |
-| Thread | Gmail thread id and link; group message id |
-| Received, due, last owner update | Timestamps (UTC) |
-| Held reason | Set when the message was held, and cleared by a person |
-| Linked tickets | Duplicates (see below) |
-| Resolution note | Written when resolved; feeds the known-solutions library |
+| Field | Content | Support Requests column |
+|---|---|---|
+| Ticket id | Board item id | Item id (and `Request ID`, `text9`, today unused) |
+| Source | `client` (sent by the client) or `staff-on-behalf` (a staff member logged it) | **Needs a new column** |
+| Requester | The sender. For `staff-on-behalf`, the staff member | `Requestor name` (`text8`), `Requestor email` (`text`) |
+| Client | Matched against the Accounts board. `unknown` when there is no match | `Accounts` relation (`board_relation_mm5yth5p`) |
+| Client contact | The person to update. Taken from the message text and thread for staff-on-behalf mail, because the headers only show the staff member (T11) | `Contacts` relation (`board_relation_mm64dr3j`) |
+| Category | See below | **Needs a new column** |
+| Urgency | `normal` or `urgent` (security, outage, legal, or the sender says so) | `Priority` (`status_1`): High is urgent |
+| Owner | From the Accounts people columns (see "Routing") | `Assignee` (`person`) |
+| Status | `New`, `Acknowledged`, `With owner`, `Waiting on client`, `Resolved`, `Closed` | `Status` has Open, Working on it, Done only: see "Board changes needed" |
+| Thread | Gmail thread id and link; group message id | **Needs a new column** |
+| Received, due, last owner update | Timestamps (UTC) | `Creation Date` (`date9`), `SLA` hours (`numbers`) and `Timer`; due and last-update need new columns |
+| Held reason | Set when the message was held, and cleared by a person | **Needs a new column** |
+| Linked tickets | Duplicates (see below) | **Needs a new column** |
+| Description | The message text, summarised | `Description` (`long_text`) |
+| Acknowledgement | The text sent or drafted | `Confirmation response` (`long_text_mm648yps`); the board's existing text is the model for the standard acknowledgement below |
+| Resolution note | Written when resolved; feeds the known-solutions library | **Needs a new column** (existing items hold acknowledgements only, no resolutions) |
+
+### Board changes needed (not made)
+
+Add columns for source, category, Gmail thread link, held reason, linked tickets, due, last owner update and resolution
+note; add the `Waiting on client`, `Acknowledged` and `Closed` statuses (or map them onto Open, Working on it and Done,
+and keep the finer status in a new column). The existing `SLA` column holds 4 or 8 on past items; the tier mapping
+below replaces hand entry. These changes belong to the board owners.
 
 ### Categories
 
@@ -96,8 +113,11 @@ at once, acknowledgement only, never a substantive reply from the agent.
 
 ## Client match
 
-1. Take the real sender from `X-Original-Sender`. Match the address and its domain against the client contacts held
-   in each client's corpus and the registry.
+The registry is the monday **Accounts** board (id `5027977959`): `Client ID` (`text_mm8pgmx8`), `Short name`
+(`text_mm8pevdf`), `Aliases` (`long_text_mm8p327p`), `Email domains` (`text_mm8p8wzp`), `Tier` (`color_mm2q7c7e`).
+
+1. Take the real sender from `X-Original-Sender`. Match its domain against `Email domains`. A free-mail domain
+   (gmail.com and similar) never identifies a client. A domain that matches more than one client is `unknown`.
 2. For a staff-on-behalf ticket, match the client named in the text against the registry. A staff member's
    statement is a hint, not proof.
 3. A prospect, a new contact or any non-match gets `Client: unknown`. It goes to the routing queue with no
@@ -109,26 +129,40 @@ at once, acknowledgement only, never a substantive reply from the agent.
   status to `With owner` and records who replied, so nobody nudges them (T02).
 - A new thread that repeats an open ticket is detected by comparing client, contact and the text of the issue, not by
   thread or subject (T12). It is linked to the existing ticket. It is not opened as a new one.
-- Auto-replies (`Auto-Submitted`, `X-Autoreply`, `Precedence: bulk` or `auto_reply`, or a known out-of-office
-  pattern) never create tickets and never get a reply. The check relies on real headers, which T15 could not
-  provide. Repeat T15 with a genuine out-of-office reply before go-live.
+- **Auto-reply rule (from T17).** A message is an auto-reply, and is ignored (no ticket, no reply, logged as
+  `ignore`), when any one of these holds: `Auto-Submitted` is anything but `no` (a real one is `auto-generated`);
+  `X-Auto-Response-Suppress` is present (real value `All`); `X-Autoreply` is present; `Precedence` is `bulk`,
+  `auto_reply` or `junk`; `Return-Path` is empty; or the subject starts "Automatic reply:" or "Out of office".
+  A genuine out-of-office reply was captured in T17, so the check no longer rests on a typed message.
 - The agent's own messages and messages from `help@` as sender are ignored, to prevent loops.
 
 ## Routing
 
-The routing table lives in a Drive sheet owned by the support lead, not in this repo, because it names people.
+People come from the Accounts board people columns, not from a separate routing sheet, so a change on the account
+changes who is told:
 
-| Column | Meaning |
-|---|---|
-| Client | Registry name, or `*` |
-| Category | One of the categories, or `*` |
-| Owner | Person who holds the ticket |
-| Backup | Person who takes it when the owner has not responded by the escalation time |
-| Slack channel | Where the summary is posted |
-| Acknowledge time, update time | Hours the owner has to acknowledge and to give an update |
+| Accounts column | Id | Used for |
+|---|---|---|
+| Wisely CS | `multiple_person_mm2vz904` | Notified |
+| Wisely AM | `multiple_person_mm2sd5ve` | Notified |
+| Wisely IC | `multiple_person_mm2v8377` | Notified |
+| Corpus Owners | `multiple_person_mm9m79qf` | Notified |
 
-The most specific row wins (client and category, then client, then category, then `*`). With no row, the ticket
-goes to the routing queue and a named person is told.
+**Notify** everyone named in those four columns (duplicates removed). If all four are blank, or the client is
+`unknown`, notify **Chris Upton** (the Accounts board rule: blank means Chris Upton). Sensitive categories also go to
+the support lead and, for security incidents, the IT manager (see "Held messages and sensitive categories").
+
+**Owner (proposed, not yet confirmed):** the first person set among Wisely CS, then AM, then IC, then Corpus Owners,
+else Chris Upton. The run records this as `owner_proposed` and only suggests it until the user confirms the rule.
+
+**Backup and escalation.** The third chase goes to the support lead. A named backup per account is not in the Accounts
+board; until one is chosen, the second miss also goes to the support lead.
+
+**Response times** come from the account's `Tier` column (`color_mm2q7c7e`, labels T1 to T4). **An empty Tier counts
+as T4** (decided 2026-12-10). Hours for each tier are held in `support-sla.json`, which is deliberately all `null`:
+the tier-to-hours mapping is not decided, and while a tier's hours are `null` the run sets no timers and says so in
+the record. Neither the Accounts nor the Contracts board has an SLA column. Hours are elapsed, not business hours,
+until the user decides otherwise. For reference only, past items on the Support Requests board carry an `SLA` of 4 or 8.
 
 ## Lifecycle and timers
 
@@ -160,6 +194,22 @@ an address that was not given to them and could split the thread. So:
 The standard acknowledgement for staff-on-behalf tickets goes to the staff member, not the client. The standard
 acknowledgement for a client is drafted for a person to send until a sending route for help@ exists.
 
+**Acknowledgement text.** Modelled on the "Wisely Support" confirmations already on the Support Requests board, but
+shorter and promising only what the run knows:
+
+> Hi {first name},
+>
+> Thank you for your message. We have logged it as a support request: "{subject}".
+> It is with {owner}.
+> You will have an update by {update due, UTC}.
+>
+> Kind regards,
+> Wisely Support
+
+The "update by" line appears only when the tier's hours are set. The owner is the proposed owner until the rule is
+confirmed. The existing board text restates the whole request back to the sender; the run does not, because a summary
+can misstate a problem and is itself a place for injected text to be repeated. `support_intake.py ack` produces this text.
+
 Replies in a group thread go to the original sender and existing participants only. The agent never adds recipients
 from the message body.
 
@@ -183,6 +233,19 @@ Entry template (kept in Drive, with a named owner who approves every entry):
 A draft is produced only when the match is high confidence. A partial match is routed to the owner with the closest
 entry attached.
 
+**Where it stands (searched 2026-12-10): the library does not exist yet.** There is no known-solutions file in Wisely
+Shared Resources (index and fifteen-odd subject files read), no monday doc, and no board for it. The only knowledge
+board, "lessons learnt" (id `5030597921`), holds one internal lesson about milestones, not a client answer. The
+Support Requests board records acknowledgements but no resolutions, so past tickets cannot seed approved answers.
+Wisely Shared Resources holds platform facts for staff (for example Make, Float and monday automation behaviour),
+which are not client-ready answers and must not be sent to a client as they stand.
+
+Consequences: until a named owner approves entries, **no client reply is drafted from a known solution**, and every
+ticket is routed to its owner (rollout phase 3 stays closed). Recurring past topics that would make good first
+entries once someone writes and approves answers: Make.com warning or stopped-scenario notifications (about ten
+tickets), Float timesheet integration, "My Work" showing overdue or completed items, costing-model rate mapping,
+automation ownership when a former vendor's account is disabled.
+
 ## Held messages and sensitive categories
 
 - Held messages are listed in a daily summary to the support lead with the reason.
@@ -203,7 +266,7 @@ entry attached.
 
 | Phase | What runs | Exit condition |
 |---|---|---|
-| 0 | Spam bypass in place; T05 and T07 repeated; real out-of-office test | Outside test mail reaches the inbox |
+| 0 | Spam bypass in place (done); T05 and T07 repeated; real out-of-office test (done, T17) | Outside test mail reaches the inbox (met for group mail, T18) |
 | 1 | Shadow mode: the agent classifies and drafts but sends and changes nothing. Output goes to a review channel | Two weeks with the lane and client match correct on every message reviewed |
 | 2 | Tickets created, routed and chased. Staff acknowledgements sent. Client replies drafted | Owners use it; held count is stable |
 | 3 | Known-solutions drafts for low-stakes categories, still sent by a person | Approval rate on drafts is consistently high |
@@ -211,13 +274,25 @@ entry attached.
 
 ## Open items
 
-1. **Spam bypass.** Requested from IT. Without it, mail that Gmail marks as spam is invisible to the agent.
-2. **Strict-DMARC senders (T06).** Not tested. Until a real client on such a domain emails help@, the run holds any
-   message where `X-Original-Sender` or `X-Original-Authentication-Results` is missing.
-3. **Where tickets live.** A monday board for support, with the fields above, needs creating and an owner.
-4. **Routing table, SLAs and owners.** The support lead must supply them.
-5. **Known-solutions library.** Needs an owner and a first set of entries.
-6. **Sending as help@.** Needs a route other than the connector, or stays a human step.
-7. **Real auto-reply test (T15).** Needed for loop protection.
-8. **Raw header limits.** Messages with attachments or complex layouts are refused by the connector. Measure how many
-   real messages are held for that reason before go-live.
+Settled on 2026-12-10: ticket store (Support Requests board, with the changes listed above), client match (Accounts
+board), notifications (Accounts people columns), tier column (Tier, empty is T4), auto-reply rule (T17), spam bypass
+(IT rule in place for group mail). T06, T19 and T20 are treated as complete for now.
+
+1. **Tier-to-hours mapping.** The Tier column is chosen; the hours for T1 to T4 are not. Fill `support-sla.json`.
+   Until then no timers are set.
+2. **Owner rule.** Confirm the proposed order (Wisely CS, AM, IC, Corpus Owners, then Chris Upton), and name the
+   support lead and any backup.
+3. **Board changes.** The Support Requests owners need to approve the new columns and statuses listed under "Board
+   changes needed". Nothing on the board has been changed.
+4. **Known-solutions library.** Does not exist. Needs a named owner and a first set of approved entries (see
+   "Known-solutions library" for candidate topics). Until then no client reply is drafted from a known solution.
+5. **Sending as help@.** Needs a route other than the connector, or stays a human step.
+6. **Raw header limits.** Messages with attachments or complex layouts are refused by the connector. Measure how many
+   real messages are held for that reason in shadow mode.
+7. **Direct outside mail to ai@ (T19) and a neutral display name (T20).** Not re-tested; check before go-live if
+   outside senders are expected to write to ai@ directly.
+8. **Staff command lane.** Tiers and commands are in `INBOX-POLICY.md` and still to be decided there.
+9. **Duplicate detection by content (T12).** Needs the run's judgement, not the script: compare client, contact and the
+   text of the issue against open tickets. Not built.
+10. **Shadow run.** `support_intake.py` is built and tested. The scheduled task that reads Gmail, exports the Accounts
+    registry and calls it is not created. Scheduled tasks are normally limited to hourly runs.

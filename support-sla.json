@@ -1,0 +1,7 @@
+{
+  "_note": "Hours per Accounts Tier (column color_mm2q7c7e); an empty Tier counts as T4. null = not decided: no timers are set. Elapsed hours, not business hours. Fill in the numbers once the tier-to-hours mapping is decided.",
+  "T1": {"ack_hours": null, "update_hours": null},
+  "T2": {"ack_hours": null, "update_hours": null},
+  "T3": {"ack_hours": null, "update_hours": null},
+  "T4": {"ack_hours": null, "update_hours": null}
+}
