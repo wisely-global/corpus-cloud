@@ -12,7 +12,7 @@
  * mail read through the connector afterwards, using the Gmail message id in the sidecar.
  * WRITES Drive: <id>.eml and <id>.json into the staged folder, plus heartbeat.json in the support-intake folder.
  *
- * Install: see apps-script/README.md. Script properties: STAGED_FOLDER_ID, DONE_FOLDER_ID, INTAKE_FOLDER_ID.
+ * Install: see apps-script/README.md (paste this file and appsscript.json, run setup()).
  */
 
 var MAX_PER_RUN = 25;
@@ -108,9 +108,17 @@ function trimRaw(raw) {
 
 // ---------- Apps Script entry points ----------
 
+// Folder ids on the Operations drive (Wisely Shared Config/support-intake). Not secrets. A script property of the same
+// name overrides them, so a moved folder needs no code change.
+var DEFAULTS = {
+  STAGED_FOLDER_ID: '18jlAhS2jkkrAMbltIbcHA4qf7kH8Y-tG',
+  DONE_FOLDER_ID: '1RrgFRVDdTJtz3wzHnp7ZBS_pQw0_C2G_',
+  INTAKE_FOLDER_ID: '1EEQd28TJJkzsLXe2UqIuhwnHOCve5cuK'
+};
+
 function prop(name) {
-  var v = PropertiesService.getScriptProperties().getProperty(name);
-  if (!v) throw new Error('Script property ' + name + ' is not set (see apps-script/README.md)');
+  var v = PropertiesService.getScriptProperties().getProperty(name) || DEFAULTS[name];
+  if (!v) throw new Error('Folder id ' + name + ' is not set (see apps-script/README.md)');
   return v;
 }
 
