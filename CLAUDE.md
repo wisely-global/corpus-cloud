@@ -4,6 +4,10 @@
 
 Always submit code changes to this repo by opening a pull request and merging it with a **squash merge** (never a merge commit or rebase merge). Do this every time, without asking.
 
+## Startup steps are never skipped
+
+The startup steps in this file are how this repo is designed to run. At the start of every session, before any other work, run `bash container-setup.sh` then `. ./cc-env.sh`, even when the task looks unrelated to the corpus (email, monday, docs, specs). Never skip, defer or substitute them, and never put a failure down to "the environment" without first confirming they were run. If a step fails, say so plainly and stop to fix it before continuing.
+
 ## Fixing corpus problems from a chat session
 
 - **Start with `bash container-setup.sh`, then `. ./cc-env.sh`.** It installs rclone and proves the Clients and Operations drives are readable. The Drive connector can read everything but cannot move or trash files other people made, so cleanup of existing files goes through the service account: `python3 corpus_run.py tidy-plan` (the whole backlog as one dry-run plan, writes nothing), then `python3 corpus_run.py tidy CLIENT --apply` after one approval. Do not report a tidy as blocked by the connector without trying this first. `POLICY.md` has the rules (move never delete, identify by Drive id, read back after).
