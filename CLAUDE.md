@@ -8,6 +8,10 @@ Always submit code changes to this repo by opening a pull request and merging it
 
 The startup steps in this file are how this repo is designed to run. At the start of every session, before any other work, run `bash container-setup.sh` then `. ./cc-env.sh`, even when the task looks unrelated to the corpus (email, monday, docs, specs). Never skip, defer or substitute them, and never put a failure down to "the environment" without first confirming they were run. If a step fails, say so plainly and stop to fix it before continuing.
 
+## Mark mail read once handled
+
+In the ai@ mailbox, mark a message as read (remove the `UNREAD` label) once it has been handled: read, acted on or recorded, or deliberately held. Never mark one read before it has been dealt with, and never mark a held message read, so a person can still see it needs attention. Do not delete, archive or move mail as part of this.
+
 ## Fixing corpus problems from a chat session
 
 - **Start with `bash container-setup.sh`, then `. ./cc-env.sh`.** It installs rclone and proves the Clients and Operations drives are readable. The Drive connector can read everything but cannot move or trash files other people made, so cleanup of existing files goes through the service account: `python3 corpus_run.py tidy-plan` (the whole backlog as one dry-run plan, writes nothing), then `python3 corpus_run.py tidy CLIENT --apply` after one approval. Do not report a tidy as blocked by the connector without trying this first. `POLICY.md` has the rules (move never delete, identify by Drive id, read back after).
