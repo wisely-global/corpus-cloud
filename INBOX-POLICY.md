@@ -25,9 +25,39 @@ Held mail stays unread, per CLAUDE.md.
 
 | Tier | Command kind | Run does | Examples |
 |---|---|---|---|
-| **1. Read** | Asks for information the run can read | Answers the staff member, from ai@, scoped to what they asked | "Which support tickets are open for X?", "What is in the held list?" |
-| **2. Act, reversible** | Changes something that is undone by changing it back, inside the run's existing scope | Acts, verifies by reading back, replies with what changed | Set a ticket's status, add a note to a ticket, mark a ticket linked to another, log a ticket on behalf of a client |
+| **1. Read** | Asks for information the run can read | Answers the staff member, from ai@, scoped to what they asked | See the command list below |
+| **2. Act, reversible** | Changes something that is undone by changing it back, inside the run's existing scope | Acts, verifies by reading back, replies with what changed | See the command list below |
 | **3. A person decides** | Anything else | Does not act. Replies with the exact question and who can answer it | Sending anything to a client, changing a board's structure, deleting or moving anything, anything touching billing, access or security, a command the run cannot map to Tier 1 or 2 |
+
+### Proposed command list
+
+A command is plain English in the email; these are the meanings the run recognises, not a syntax.
+
+**Tier 1, read (reply to the sender only):**
+
+| Command | Returns |
+|---|---|
+| open tickets, for one named client | Open support tickets with status, owner and due time |
+| status of ticket N | Status, owner, last update, due time |
+| who owns client X | The Wisely CS, AM, IC and Corpus Owners from the Accounts board |
+| tier and response time for client X | The Tier (empty counts as T4) and its hours |
+| held list | Messages held for a person, with the reason |
+| summary for today or this week | Counts by lane, tier and status; held and ignored counts |
+| draft a reply for ticket N | Text for a person to send from help@, from an approved known solution only; returned to the staff member, never sent to the client |
+
+**Tier 2, act and reversible (Support Requests board and the corpus queue only):**
+
+| Command | Change | Undone by |
+|---|---|---|
+| log a ticket for client X: ... | Creates a ticket as staff-on-behalf, requester the staff member | Setting it Closed |
+| set ticket N to {status} | Changes Ticket status | Setting it back |
+| note on ticket N: ... | Adds a note | Deleting the note |
+| assign ticket N to {person} | Changes Assignee | Assigning back |
+| link ticket N to ticket M | Marks a duplicate | Unlinking |
+| pause ticket N / resume ticket N | Adds or removes the `Agent/Paused` label | The other command |
+
+Anything not in these two tables is Tier 3. That includes closing a ticket as resolved with a client-facing note,
+changing a client's Tier or people, and every send to a client.
 
 **Proposed:** Tier 2 is limited to the support board and the corpus queue. Tier 1 may read only the one client the
 request names. A request that names no client, or several, is a Tier 3 question.
@@ -67,6 +97,7 @@ handled twice. The weekly summary reports commands by tier, held count and any a
 
 ## Open decisions
 
-1. The list of Tier 1 and Tier 2 commands. The examples above are a starting point, not an agreed list.
-2. Who may use Tier 2 (all staff, or a named group).
+1. Agree the command list above (it is a proposal).
+2. Who may use Tier 2. Proposed: Tier 1 for all staff; Tier 2 for the people named on that client's Accounts row
+   (Wisely CS, AM, IC, Corpus Owners) and the support lead.
 3. Whether a staff member may ask the run to draft a client reply (it would be drafted for a person to send).
