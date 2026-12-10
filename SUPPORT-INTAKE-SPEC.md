@@ -295,6 +295,26 @@ automation ownership when a former vendor's account is disabled.
 - The poller runs as a scheduled task. Scheduled tasks are normally limited to hourly, so a client can wait up to an
   hour for an acknowledgement. Faster handling needs a push route, which is not built.
 
+## Staging (mail source for the run)
+
+The scheduled run does not read Gmail directly. The Gmail connector refuses RAW mode for any message with an attachment or
+inline image, which is most real support mail (screenshots, error files), and no other connector format returns the headers
+the lane check needs. So a Google Apps Script (`apps-script/stage_mail.gs`) runs as ai@ every 5 minutes and writes a trimmed
+copy of each new unread inbox message to `Wisely Shared Config/support-intake/staged/` on the Operations drive.
+
+- **Trimmed copy:** all headers and all text parts verbatim; attachment and inline-image bodies removed and replaced by a stub
+  with `X-Stripped-Size`. The classifier reads name, type and size from the stub. Attachments are never opened or copied by the
+  script. Putting a screenshot on the ticket is phase 2.
+- **Sidecar:** `<gmail id>.json` carries the Gmail message id (the run needs it to mark the message read) and the attachment list.
+- **Lanes are unchanged.** A message with an attachment is classified exactly like one without; the trimmed copy gives the same
+  lane (tested).
+- **Heartbeat:** `heartbeat.json` is written every run. The intake run alerts when it is older than 30 minutes or reports errors,
+  so a stager that stopped is visible, not silent.
+- **Cleanup:** the run moves handled items to `staged-done/` (never deletes). The stager checks both folders, so nothing is
+  staged twice.
+- **Trust:** the script has Gmail read-only access to ai@; only its editors can read the mailbox through it. Install and
+  ownership steps are in `apps-script/README.md`.
+
 ## Rollout
 
 | Phase | What runs | Exit condition |
@@ -318,17 +338,16 @@ board), notifications (Accounts people columns), tier column (Tier, empty is T4)
    They may be used for drafts to staff (never sent to a client by the agent) once phase 3 opens; review by 2027-03-10.
    KS-03's Make point still rests on a 2024 consultant reply, not documentation.
 5. **Sending as help@.** Needs a route other than the connector, or stays a human step.
-6. **Raw header limits.** Messages with attachments or complex layouts are refused by the connector. Measure how many
-   real messages are held for that reason in shadow mode.
+6. **Raw header limits.** Resolved by staging (above): attachment mail no longer needs the connector's RAW mode.
 7. **Direct outside mail to ai@ (T19) and a neutral display name (T20).** Not re-tested; check before go-live if
    outside senders are expected to write to ai@ directly.
 8. **Staff command lane.** Tiers and commands are in `INBOX-POLICY.md` and still to be decided there.
 9. **Duplicate detection by content (T12).** Needs the run's judgement, not the script: compare client, contact and the
    text of the issue against open tickets. Not built.
 10. **Shadow run.** Built: `job-prompt-support-intake.md` (the scheduled task's instructions), `support_registry.py` (Accounts
-    board read to registry file) and `support_intake.py`. It runs weekdays at 06:47 to 20:47 NZ time, reads unread mail in
-    the ai@ inbox from the last 3 days (Spam is not searched), classifies each message, and posts one summary to the
+    board read to registry file) and `support_intake.py`. It runs weekdays at 06:47 to 20:47 NZ time, reads the staged copies
+    of unread ai@ inbox mail from the last 3 days (see Staging; Spam is not reached), classifies each message, and posts one summary to the
     review channel (wisley-agent). It sends nothing and creates no ticket. Its only change to mail is to mark a handled message read (decided 2026-12-10): the human reader then sees what the agent has looked at, and anything still unread is held or was never reached. Held messages stay unread. The
     dedupe log is `Wisely Shared Config/support-intake/shadow-log.jsonl` on the Operations drive (it holds each
-    message's requester address and classification, so keep it staff-only). A message the connector will not return as
-    raw MIME (attachments, complex layout) is reported as held and stays unread.
+    message's requester address and classification, so keep it staff-only). A staged copy that cannot be read is reported as held and
+    stays unread.
