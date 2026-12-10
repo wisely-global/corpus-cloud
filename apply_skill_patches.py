@@ -246,4 +246,5 @@ def main():
     return patch_sync(sys.argv[1]) or patch_demote(sys.argv[1]) or patch_applied(sys.argv[1])
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())

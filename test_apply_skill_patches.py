@@ -7,6 +7,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SKILLS = sorted(glob.glob(os.path.expanduser("~/.claude/plugins/synced/*/client-corpus*/skills/client-corpus")))
 SKILL = SKILLS[-1] if SKILLS else None
 TODAY = "2026-12-03"
+sys.path.insert(0, HERE)
+import apply_skill_patches as APS  # noqa: E402
+
+
+def unpatched(src):
+    """The installed skill is patched in place by container-setup.sh, so reverse the already-applied patch to get the
+    pristine file these tests need. A file that was never patched comes back unchanged."""
+    return (src.replace(APS.APPLIED_HELPER + APS.APPLIED_ANCHOR_DEF, APS.APPLIED_ANCHOR_DEF, 1)
+               .replace(APS.APPLIED_CALL_NEW, APS.APPLIED_ANCHOR_CALL, 1)
+               .replace(APS.APPLIED_INIT_NEW, APS.APPLIED_INIT_OLD, 1)
+               .replace(APS.APPLIED_OUT_NEW, APS.APPLIED_OUT_OLD, 1))
 
 
 def apply(skill):
@@ -280,7 +291,7 @@ class AlreadyAppliedPatch(unittest.TestCase):
             sk = os.path.join(self.td.name, label)
             shutil.copytree(SKILL, sk)
             p = os.path.join(sk, "scripts", "sync.py")
-            src = edit(open(p, encoding="utf-8").read())
+            src = edit(unpatched(open(p, encoding="utf-8").read()))
             open(p, "w", encoding="utf-8").write(src)
             r = apply(sk)
             self.assertEqual(r.returncode, want, r.stderr)
