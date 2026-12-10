@@ -22,14 +22,8 @@ copied anywhere.
 1. Sign in as ai@wiselyglobal.tech. At script.google.com create a project named `Support mail stager`.
 2. Replace `Code.gs` with the contents of `stage_mail.gs`. In Project Settings tick "Show appsscript.json manifest file" and
    replace it with `appsscript.json` from this folder.
-3. Project Settings, Script properties, add:
-
-   | Property | Value |
-   |---|---|
-   | `STAGED_FOLDER_ID` | `18jlAhS2jkkrAMbltIbcHA4qf7kH8Y-tG` |
-   | `DONE_FOLDER_ID` | `1RrgFRVDdTJtz3wzHnp7ZBS_pQw0_C2G_` |
-   | `INTAKE_FOLDER_ID` | `1EEQd28TJJkzsLXe2UqIuhwnHOCve5cuK` |
-
+3. The three folder ids are built in as defaults (`DEFAULTS` at the top of the file); no script properties are needed. A property
+   named `STAGED_FOLDER_ID`, `DONE_FOLDER_ID` or `INTAKE_FOLDER_ID` overrides one if a folder is ever moved.
 4. Select the `setup` function and Run. Approve the scopes (Gmail read-only, Drive, triggers). It installs the 5-minute trigger
    and runs once.
 5. Check `heartbeat.json` appears in `support-intake/` with `errors: []`, and that unread mail shows up in `staged/`.
