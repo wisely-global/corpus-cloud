@@ -97,20 +97,33 @@ that the board does not have are listed under "Board changes needed" and need th
 | Acknowledgement | The text sent or drafted | `Confirmation response` (`long_text_mm648yps`); the board's existing text is the model for the standard acknowledgement below |
 | Resolution note | Written when resolved; feeds the known-solutions library | **Needs a new column** (existing items hold acknowledgements only, no resolutions) |
 
-### Board changes needed (not made)
+### Board changes needed (made 2026-12-10)
 
 Add columns for source, category, Gmail thread link, held reason, linked tickets, due, last owner update and resolution
 note; add the `Waiting on client`, `Acknowledged` and `Closed` statuses (or map them onto Open, Working on it and Done,
 and keep the finer status in a new column). The existing `SLA` column holds 4 or 8 on past items; the tier mapping
 above replaces hand entry.
 
-The user approved changing the board on 2026-12-10. The attempt that day, through the monday connection this
-session has, was **refused with 403 Forbidden on all twelve column creations**, so the connected monday user does
-not have edit rights on the board (its permission is "collaborators"; the owners are Chris Bjorklund and Owen
-Bradley). Nothing was created. Either a board owner makes the user an owner or editor, or an owner adds these
-columns: Ticket status (status, six labels above), Source (status: client, staff-on-behalf), Category (dropdown, the
-eight categories), Gmail thread (link), Gmail message id (text), Held reason (text), Ack due, Update due and Last
-owner update (dates), Resolution note (long text), Linked tickets (connect to this board).
+The user approved the change on 2026-12-10 and raised the monday user "Wisely AI" (id 122676287) to editor for it
+(temporary; the earlier attempt, as a collaborator, was refused with 403). Eleven columns were created, and the existing
+columns and statuses were left alone:
+
+| Column | Id | Type |
+|---|---|---|
+| Ticket status (New, Acknowledged, With owner, Waiting on client, Resolved, Closed) | `color_mm9x1mcj` | status |
+| Source (client, staff-on-behalf) | `color_mm9xzs12` | status |
+| Category (the eight below) | `dropdown_mm9xpdp3` | dropdown, one value |
+| Gmail thread | `link_mm9xq2t7` | link |
+| Gmail message id | `text_mm9xjzjk` | text |
+| Held reason | `text_mm9xpm1g` | text |
+| Ack due | `date_mm9xbt3f` | date |
+| Update due | `date_mm9xx7zp` | date |
+| Last owner update | `date_mm9xt2e8` | date |
+| Resolution note | `long_text_mm9xjz94` | long text |
+| Linked tickets | `board_relation_mm9x3gdc` | connect boards (this board) |
+
+The old `Status` column stays as it is; the lifecycle lives in `Ticket status`. Nothing writes to these columns until
+rollout phase 2.
 
 ### Categories
 
@@ -299,12 +312,11 @@ board), notifications (Accounts people columns), tier column (Tier, empty is T4)
 (IT rule in place for group mail). T06, T19 and T20 are treated as complete for now.
 
 1. **Settled 2026-12-10:** the owner rule, the tier hours, the support lead (Owen Bradley) and backup (Shana Bonalos).
-2. **Board changes.** The columns and statuses under "Board changes needed" are approved but not made. The monday
-   connection used here is the user "Wisely AI" (id 122676287), which is not an owner or editor of the board (403).
-   A board owner must grant it edit rights or add the columns.
+2. **Board changes.** Done 2026-12-10 (see "Board changes needed"). Wisely AI's editor role is temporary: ask the
+   owners whether it should stay editor for phase 2 or go back to a role that can only write items.
 3. **Known-solutions library.** A first draft of nine entries is in `KNOWN-SOLUTIONS-DRAFT.md`, with a review page
-   for the user. It needs a named approver, who fills in "approved by" before any entry is used. Until then no client
-   reply is drafted from a known solution.
+   for the reviewer. The reviewer is **Chris Upton** (named 2026-12-10); each entry needs his decision and "approved
+   by" filled in before it is used. Until then no client reply is drafted from a known solution.
 5. **Sending as help@.** Needs a route other than the connector, or stays a human step.
 6. **Raw header limits.** Messages with attachments or complex layouts are refused by the connector. Measure how many
    real messages are held for that reason in shadow mode.
@@ -316,7 +328,7 @@ board), notifications (Accounts people columns), tier column (Tier, empty is T4)
 10. **Shadow run.** Built: `job-prompt-support-intake.md` (the scheduled task's instructions), `support_registry.py` (Accounts
     board read to registry file) and `support_intake.py`. It runs weekdays at 06:47 to 20:47 NZ time, reads unread mail in
     the ai@ inbox from the last 3 days (Spam is not searched), classifies each message, and posts one summary to the
-    review channel (wisley-agent). It sends nothing, creates no ticket, and does not label or mark anything read. The
+    review channel (wisley-agent). It sends nothing and creates no ticket. Its only change to mail is to mark a handled message read (decided 2026-12-10): the human reader then sees what the agent has looked at, and anything still unread is held or was never reached. Held messages stay unread. The
     dedupe log is `Wisely Shared Config/support-intake/shadow-log.jsonl` on the Operations drive (it holds each
     message's requester address and classification, so keep it staff-only). A message the connector will not return as
     raw MIME (attachments, complex layout) is reported as held and stays unread.
