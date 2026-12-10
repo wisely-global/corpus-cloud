@@ -1200,6 +1200,16 @@ class BeginGuard(unittest.TestCase):
         self.assertNotIn("CORPUS_SCHEDULED_RUN", open(os.path.join(here, "cc-env.sh")).read())
         self.assertNotIn("R begin", open(os.path.join(here, "job-prompt-gmail-sweep.md")).read())
 
+    def test_scheduled_stubs_point_at_the_job_prompts(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        for stub, real in (("scheduled-stub-hourly.md", "job-prompt.md"),
+                           ("scheduled-stub-nightly.md", "job-prompt-nightly.md")):
+            text = open(os.path.join(here, stub)).read()
+            self.assertIn("$CC/" + real, text, stub)
+            self.assertIn("cc-env.sh", text, stub)
+            self.assertTrue(os.path.exists(os.path.join(here, real)), real)
+            self.assertNotIn("R discover", text, stub)  # the steps live in the job prompt only
+
 
 
 class ClosableKnownFailures(unittest.TestCase):
