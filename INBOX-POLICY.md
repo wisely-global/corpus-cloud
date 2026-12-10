@@ -29,7 +29,7 @@ Held mail stays unread, per CLAUDE.md.
 | **2. Act, reversible** | Changes something that is undone by changing it back, inside the run's existing scope | Acts, verifies by reading back, replies with what changed | See the command list below |
 | **3. A person decides** | Anything else | Does not act. Replies with the exact question and who can answer it | Sending anything to a client, changing a board's structure, deleting or moving anything, anything touching billing, access or security, a command the run cannot map to Tier 1 or 2 |
 
-### Proposed command list
+### Command list (agreed 2026-12-10)
 
 A command is plain English in the email; these are the meanings the run recognises, not a syntax.
 
@@ -59,8 +59,13 @@ A command is plain English in the email; these are the meanings the run recognis
 Anything not in these two tables is Tier 3. That includes closing a ticket as resolved with a client-facing note,
 changing a client's Tier or people, and every send to a client.
 
-**Proposed:** Tier 2 is limited to the support board and the corpus queue. Tier 1 may read only the one client the
-request names. A request that names no client, or several, is a Tier 3 question.
+**Agreed 2026-12-10:** the tiers and commands above, with one change: **any Wisely staff member may log a ticket for
+any client**, whether or not they are named on that client's Accounts row. The other Tier 2 commands are open to
+the people named on that client's Accounts row (Wisely CS, AM, IC, Corpus Owners), the support lead (Owen Bradley)
+and his backup (Shana Bonalos). Tier 1 is open to all staff.
+
+**Proposed, not yet agreed:** Tier 2 is limited to the support board and the corpus queue. Tier 1 may read only the
+one client the request names. A request that names no client, or several, is a Tier 3 question.
 
 ## Never, whoever asks
 
@@ -97,7 +102,6 @@ handled twice. The weekly summary reports commands by tier, held count and any a
 
 ## Open decisions
 
-1. Agree the command list above (it is a proposal).
-2. Who may use Tier 2. Proposed: Tier 1 for all staff; Tier 2 for the people named on that client's Accounts row
-   (Wisely CS, AM, IC, Corpus Owners) and the support lead.
-3. Whether a staff member may ask the run to draft a client reply (it would be drafted for a person to send).
+1. Settled 2026-12-10: the command list and who may use each tier (see above). Support lead Owen Bradley, backup
+   Shana Bonalos.
+2. Whether a staff member may ask the run to draft a client reply (it would be drafted for a person to send).
