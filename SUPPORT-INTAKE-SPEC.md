@@ -164,8 +164,12 @@ the support lead and, for security incidents, the IT manager (see "Held messages
 Chris Upton. These four are the correct owner fields. The run records the result as `owner_proposed` until the
 status of the Assignee column is agreed (see "Board changes needed").
 
-**Backup and escalation.** The third chase goes to the support lead. A named backup per account is not in the Accounts
-board; until one is chosen, the second miss also goes to the support lead.
+**Support lead and backup (named 2026-12-10):** the support lead is **Owen Bradley** and his backup is **Shana
+Bonalos**. They are not per-account: the Accounts board has no backup column.
+
+**Escalation.** The first missed update nudges the owner on Slack. The second tells Owen Bradley. The third tells Owen
+Bradley and Shana Bonalos. Sensitive categories, and a ticket with no matching client or no owner, go to Owen
+Bradley at once, with Shana Bonalos copied.
 
 **Response times** come from the account's `Tier` column (`color_mm2q7c7e`, labels T1 to T4). **An empty Tier counts
 as T4**. Decided 2026-12-10: **T1 4 hours, T2 8, T3 24, T4 48**, held in `support-sla.json`. Each tier has one
@@ -180,7 +184,7 @@ mapping lives in the repo. A tier whose hours are `null` sets no timers and says
 2. **Route** and post a short summary to the owner's channel, with the thread link.
 3. **Acknowledge** the sender: a templated message (below).
 4. **Chase.** If the owner has not updated by the update time, nudge them on Slack. After a second miss, tell the
-   backup. After a third, tell the support lead.
+   support lead (Owen Bradley). After a third, tell him and the backup (Shana Bonalos).
 5. **Resolve.** When the owner marks the ticket resolved, draft the resolution note for the client. A person sends it
    from help@.
 6. **Learn.** The resolution is offered for the known-solutions library. A person approves it.
@@ -249,10 +253,12 @@ Support Requests board records acknowledgements but no resolutions, so past tick
 Wisely Shared Resources holds platform facts for staff (for example Make, Float and monday automation behaviour),
 which are not client-ready answers and must not be sent to a client as they stand.
 
-**First draft written 2026-12-10 for the user's review:** `KNOWN-SOLUTIONS-DRAFT.md`, five entries (My Work showing
+**First draft written 2026-12-10 for the user's review:** `KNOWN-SOLUTIONS-DRAFT.md`, nine entries (My Work showing
 completed items as overdue; an automation switching itself off; automations when a user is deactivated; a slow
-board or dashboard; Make.com notifications, route only). Four answers rest on monday's help documentation, one on
-what Wisely told a client. All are unapproved.
+board or dashboard; Make.com notifications, details request only; email or calendar sync stopping; a formula or
+mirror column that is blank or wrong; adding board and dashboard owners; importing from Excel or CSV). Answers
+rest on monday's help documentation as returned by monday's own knowledge tool (the help pages themselves refused
+the page reader, 403), and one point on what Wisely told a client. All are unapproved.
 
 Consequences: until a named owner approves entries, **no client reply is drafted from a known solution**, and every
 ticket is routed to its owner (rollout phase 3 stays closed). Recurring past topics that would make good first
@@ -262,7 +268,7 @@ automation ownership when a former vendor's account is disabled.
 
 ## Held messages and sensitive categories
 
-- Held messages are listed in a daily summary to the support lead with the reason.
+- Held messages are listed in a daily summary to the support lead (Owen Bradley, Shana Bonalos copied) with the reason.
 - A sensitive category gets an acknowledgement draft only, and an immediate message to the owner and the lead.
 - Security incidents also go to the IT manager.
 
@@ -292,11 +298,12 @@ Settled on 2026-12-10: ticket store (Support Requests board, with the changes li
 board), notifications (Accounts people columns), tier column (Tier, empty is T4), auto-reply rule (T17), spam bypass
 (IT rule in place for group mail). T06, T19 and T20 are treated as complete for now.
 
-1. **Support lead and backup.** Name them. The owner rule and the tier hours are settled (2026-12-10).
-2. **Board changes.** The columns and statuses under "Board changes needed" are approved but not made: the monday
-   connection used here has no edit rights on the board (403). A board owner must grant it or add the columns.
-3. **Known-solutions library.** A first draft of five entries is in `KNOWN-SOLUTIONS-DRAFT.md` for the user to
-   review. It needs a named approver, who fills in "approved by" before any entry is used. Until then no client
+1. **Settled 2026-12-10:** the owner rule, the tier hours, the support lead (Owen Bradley) and backup (Shana Bonalos).
+2. **Board changes.** The columns and statuses under "Board changes needed" are approved but not made. The monday
+   connection used here is the user "Wisely AI" (id 122676287), which is not an owner or editor of the board (403).
+   A board owner must grant it edit rights or add the columns.
+3. **Known-solutions library.** A first draft of nine entries is in `KNOWN-SOLUTIONS-DRAFT.md`, with a review page
+   for the user. It needs a named approver, who fills in "approved by" before any entry is used. Until then no client
    reply is drafted from a known solution.
 5. **Sending as help@.** Needs a route other than the connector, or stays a human step.
 6. **Raw header limits.** Messages with attachments or complex layouts are refused by the connector. Measure how many
