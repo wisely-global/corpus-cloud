@@ -16,6 +16,8 @@ Entries are generic: no client names, board ids or people. Where an answer depen
 reply asks for the detail rather than guessing. Fields follow the spec; "Approved by" and the date stay blank until
 a named approver fills them in.
 
+Reviewer: Chris Upton (named 2026-12-10). No entry is approved until he records a decision.
+
 ---
 
 ## KS-01 Completed items still show as overdue in My Work
