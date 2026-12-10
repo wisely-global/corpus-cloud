@@ -313,5 +313,10 @@ board), notifications (Accounts people columns), tier column (Tier, empty is T4)
 8. **Staff command lane.** Tiers and commands are in `INBOX-POLICY.md` and still to be decided there.
 9. **Duplicate detection by content (T12).** Needs the run's judgement, not the script: compare client, contact and the
    text of the issue against open tickets. Not built.
-10. **Shadow run.** `support_intake.py` is built and tested. The scheduled task that reads Gmail, exports the Accounts
-    registry and calls it is not created. Scheduled tasks are normally limited to hourly runs.
+10. **Shadow run.** Built: `job-prompt-support-intake.md` (the scheduled task's instructions), `support_registry.py` (Accounts
+    board read to registry file) and `support_intake.py`. It runs weekdays at 06:47 to 20:47 NZ time, reads unread mail in
+    the ai@ inbox from the last 3 days (Spam is not searched), classifies each message, and posts one summary to the
+    review channel (wisley-agent). It sends nothing, creates no ticket, and does not label or mark anything read. The
+    dedupe log is `Wisely Shared Config/support-intake/shadow-log.jsonl` on the Operations drive (it holds each
+    message's requester address and classification, so keep it staff-only). A message the connector will not return as
+    raw MIME (attachments, complex layout) is reported as held and stays unread.
