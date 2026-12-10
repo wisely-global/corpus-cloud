@@ -108,7 +108,10 @@ def attachments(msg):
     out = []
     for part in msg.iter_attachments():
         payload = part.get_payload(decode=False)
-        out.append({"name": part.get_filename() or "", "type": part.get_content_type(), "size": len(payload or "")})
+        # A staged copy (apps-script/stage_mail.gs) has the body removed and records the real size in a header.
+        stripped = (part.get("X-Stripped-Size") or "").strip()
+        size = int(stripped) if stripped.isdigit() else len(payload or "")
+        out.append({"name": part.get_filename() or "", "type": part.get_content_type(), "size": size})
     return out
 
 
