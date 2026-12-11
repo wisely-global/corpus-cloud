@@ -152,6 +152,9 @@ def thread_refs(msg):
     return ids, TICKET_REF.findall(hdr(msg, "Subject"))
 
 
+SHARED_LOCALPARTS = {"team", "support", "noreply", "no-reply", "donotreply", "notifications"}
+
+
 def lane(msg):
     """Return (lane, reasons). Decided from headers only (spec 'Lanes')."""
     sender_hdr = parseaddr(hdr(msg, "Sender"))[1].lower()
@@ -162,6 +165,18 @@ def lane(msg):
     auto = is_auto_reply(msg)
     if auto:
         return "ignore", ["auto-reply markers: " + ", ".join(auto)]
+
+    # monday.com's own notification mail (automations, update alerts) is never a ticket or a command. It is
+    # ignored only when the receiving server verified it as monday.com's: dmarc pass for header.from=monday.com.
+    ar = hdr(msg, "Authentication-Results").lower()
+    if (domain(from_addr) == "monday.com" and auth_result(ar, "dmarc") == "pass"
+            and re.search(r"header\.from=monday\.com\b", ar)):
+        return "ignore", ["monday.com notification (dmarc pass)"]
+
+    # Shared and system mailboxes (team@ sends monday's "NEW SUPPORT REQUEST" automation mail) are not people:
+    # never a command sender, and answering them could loop.
+    if from_addr.split("@")[0] in SHARED_LOCALPARTS and domain(from_addr) == AGENT_ADDR.split("@")[1]:
+        return "ignore", ["shared or system mailbox, never a command sender"]
 
     list_ok = LIST_ID in hdr(msg, "List-ID").lower()
     group_id = bool(hdr(msg, "X-Google-Group-Id"))

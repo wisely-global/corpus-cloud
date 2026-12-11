@@ -155,6 +155,11 @@ The registry is the monday **Accounts** board (id `5027977959`): `Client ID` (`t
   the distinctive words in common is a **duplicate**, 50% is a **possible** duplicate (opened as its own ticket, linked and
   flagged for a person). A duplicate or reply is never opened as a new ticket. The comparison uses hashed words held in
   the dedupe log, not the text. Text alone, with no client or sender in common, never matches.
+- **System mail is ignored.** Two more kinds are ignored (no ticket, no command, no reply, marked read as handled):
+  monday.com's own notification mail, only when the receiving server verified it (`dmarc=pass` for
+  `header.from=monday.com`; a lookalike or unverified message still goes to held), and mail from a shared or
+  system mailbox on our own domain (`team@`, `support@`, `noreply@` and the like, which send monday's "NEW
+  SUPPORT REQUEST" automation mail). A shared mailbox is never a command sender, which also prevents reply loops.
 - **Auto-reply rule (from T17).** A message is an auto-reply, and is ignored (no ticket, no reply, logged as
   `ignore`), when any one of these holds: `Auto-Submitted` is anything but `no` (a real one is `auto-generated`);
   `X-Auto-Response-Suppress` is present (real value `All`); `X-Autoreply` is present; `Precedence` is `bulk`,
