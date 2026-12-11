@@ -146,7 +146,7 @@ def ticket_values(rec, category, thread_id, message_id, ack, assignee_user_id=No
     urgent = category in ("security-incident",) if urgent is None else urgent
     v = {
         COLS["requestor_name"]: requester_name or rec.get("requester", "").split("@")[0],
-        COLS["requestor_email"]: {"email": rec.get("requester", ""), "text": rec.get("requester", "")},
+        COLS["requestor_email"]: rec.get("requester", ""),   # a plain text column on this board, not an Email column
         COLS["ticket_status"]: {"label": "New"},
         COLS["source"]: {"label": rec.get("source", "client")},
         COLS["category"]: {"labels": [category]},

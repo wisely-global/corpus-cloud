@@ -97,6 +97,8 @@ class Values(unittest.TestCase):
     def test_values_for_a_ticket(self):
         r = rec_for(); r["update_due"] = "2026-12-12T01:00:00Z"
         v = st.ticket_values(r, "bug", "18abc", "18abc", "Hi,\n\nThanks.", assignee_user_id="42")
+        self.assertEqual(v["text"], "cat@fienza.com")          # plain string: the column is type text
+        self.assertEqual(v["text8"], "cat")
         self.assertEqual(v["color_mm9x1mcj"], {"label": "New"})
         self.assertEqual(v["dropdown_mm9xpdp3"], {"labels": ["bug"]})
         self.assertIn("18abc", v["link_mm9xq2t7"]["url"])
