@@ -141,10 +141,16 @@ class Classify(unittest.TestCase):
         self.assertEqual(r["attachments"][0]["name"], "x.svg")
         self.assertNotIn("alert", json.dumps(r))
 
+    def test_nz_time_formatting(self):
+        self.assertEqual(si.nz_time("2026-12-11T06:21:37Z"), "Fri 11 Dec, 7:21pm NZDT")
+        self.assertEqual(si.nz_time("2026-12-10T23:05:00Z"), "Fri 11 Dec, 12:05pm NZDT")
+        self.assertEqual(si.nz_time("2026-07-01T00:00:00Z"), "Wed 1 Jul, 12:00pm NZST")   # winter time
+        self.assertEqual(si.nz_time("2026-12-11T11:30:00Z"), "Sat 12 Dec, 12:30am NZDT")
+
     def test_ack_promises_only_owner_and_known_due(self):
         r = si.classify(group_msg(orig="cat@inkling.com"), [REG[0]], SLA, NOW)
         t = si.ack_text(r, "Cat Stewart")
-        self.assertTrue(t.startswith("Hi,\n")); self.assertNotIn("Cat", t); self.assertIn("It is with Abegail Guiruela.", t); self.assertIn("update by 2026-12-11 01:00:00 UTC", t)
+        self.assertTrue(t.startswith("Hi,\n")); self.assertNotIn("Cat", t); self.assertIn("It is with Abegail Guiruela.", t); self.assertIn("update by Fri 11 Dec, 2:00pm NZDT.", t)
         r2 = si.classify(group_msg(), REG, SLA, NOW)
         self.assertNotIn("update by", si.ack_text(r2))
         r3 = si.classify(group_msg(orig="chris.u@wiselyglobal.tech"), REG, SLA, NOW)

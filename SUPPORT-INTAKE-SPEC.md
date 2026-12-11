@@ -242,7 +242,7 @@ shorter and promising only what the run knows:
 >
 > Thank you for your message. We have logged it as a support request: "{subject}".
 > It is with {owner}.
-> You will have an update by {update due, UTC}.
+> You will have an update by {update due, NZ time, for example Fri 11 Dec, 7:21pm NZDT}.
 >
 > Kind regards,
 > Wisely Support
@@ -360,7 +360,8 @@ board), notifications (Accounts people columns), tier column (Tier, empty is T4)
 8. **Staff command lane.** Built 2026-12-11 (`support_commands.py`, step 4f of the run). The agreed list and who may use
    each tier are rules in code; anything not in the list is Tier 3 and nothing is done.
 9. **Duplicate detection (T12).** Built 2026-12-11 (see Duplicates and threads).
-10. **Shadow run.** Built: `job-prompt-support-intake.md` (the scheduled task's instructions), `support_registry.py` (Accounts
+10. **Slack posts (decided 2026-12-11): failures only.** The run posts to wisley-agent only when something failed (an error in its ERRORS list, a ticket or acknowledgement that could not be made or sent, an unreadable staged copy, a stale stager heartbeat). A normal run posts nothing, and a message the classifier holds stays unread in the inbox for a person instead of being posted. The paragraph below describes the shadow run's earlier summary posts.
+10b. **Shadow run.** Built: `job-prompt-support-intake.md` (the scheduled task's instructions), `support_registry.py` (Accounts
     board read to registry file) and `support_intake.py`. It runs weekdays at 06:47 to 20:47 NZ time, reads the staged copies
     of unread ai@ inbox mail from the last 3 days (see Staging; Spam is not reached), classifies each message, and posts one summary to the
     review channel (wisley-agent). It sends nothing and creates no ticket. Its only change to mail is to mark a handled message read (decided 2026-12-10): the human reader then sees what the agent has looked at, and anything still unread is held or was never reached. Held messages stay unread. The
