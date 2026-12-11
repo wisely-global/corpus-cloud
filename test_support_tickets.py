@@ -77,6 +77,27 @@ class Duplicates(unittest.TestCase):
         self.assertEqual(len(st.candidates_from_log([json.dumps(r)], ["3333333333"], NOW)), 1)
 
 
+class LogFormat(unittest.TestCase):
+    def test_reads_pretty_printed_and_compact_records_together(self):
+        text = '{"a": 1}\n{\n  "b": 2,\n  "c": [1,\n 2]\n}\nnot json\n{"d":3}\n'
+        self.assertEqual(st.log_records(text), [{"a": 1}, {"b": 2, "c": [1, 2]}, {"d": 3}])
+
+    def test_compact_log_is_one_object_per_line(self):
+        out = st.compact_log('{\n "x": "a b",\n "y": [1, 2]\n}\n{"z": 1}')
+        self.assertEqual(out.splitlines(), ['{"x":"a b","y":[1,2]}', '{"z":1}'])
+
+    def test_ticket_line_cli_prints_one_line(self):
+        import io, contextlib, tempfile, os
+        r = dict(si.classify(group_msg(), REG, SLA, mode="live"))
+        fd, p = tempfile.mkstemp(suffix=".json"); os.close(fd)
+        json.dump(r, open(p, "w"))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            st.main(["ticket-line", "--record", p, "--ticket-id", "123456"])
+        os.unlink(p)
+        self.assertEqual(len(buf.getvalue().strip().splitlines()), 1)
+
+
 class TicketLine(unittest.TestCase):
     def test_line_makes_the_ticket_findable_and_later_lines_merge(self):
         first = rec_for()
