@@ -144,9 +144,11 @@ class Classify(unittest.TestCase):
     def test_ack_promises_only_owner_and_known_due(self):
         r = si.classify(group_msg(orig="cat@inkling.com"), [REG[0]], SLA, NOW)
         t = si.ack_text(r, "Cat Stewart")
-        self.assertIn("Hi Cat,", t); self.assertIn("It is with Abegail Guiruela.", t); self.assertIn("update by 2026-12-11 01:00:00 UTC", t)
+        self.assertTrue(t.startswith("Hi,\n")); self.assertNotIn("Cat", t); self.assertIn("It is with Abegail Guiruela.", t); self.assertIn("update by 2026-12-11 01:00:00 UTC", t)
         r2 = si.classify(group_msg(), REG, SLA, NOW)
         self.assertNotIn("update by", si.ack_text(r2))
+        r3 = si.classify(group_msg(orig="chris.u@wiselyglobal.tech"), REG, SLA, NOW)
+        self.assertTrue(si.ack_text(r3).startswith("Hi,\n"))  # never a name guessed from the address
 
 
 class Config(unittest.TestCase):

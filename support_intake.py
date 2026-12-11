@@ -247,10 +247,10 @@ def classify(raw, registry=None, sla_cfg=None, now=None, seen_ids=()):
 
 
 def ack_text(rec, name=""):
-    """Acknowledgement draft. States who owns the ticket and, only if known, when the next update is due. Promises nothing else."""
+    """Acknowledgement draft. States who owns the ticket and, only if known, when the next update is due. Promises nothing else.
+    The greeting is a plain "Hi," : a name guessed from an address reads badly (it gave "Hi Chris.U"). `name` is kept for callers."""
     who = rec.get("owner_proposed") or "the Wisely team"
-    first = (name or rec.get("requester", "").split("@")[0]).split(" ")[0].title() or "there"
-    lines = ["Hi %s," % first, "",
+    lines = ["Hi,", "",
              "Thank you for your message. We have logged it as a support request: \"%s\"." % rec.get("subject", ""),
              "It is with %s." % who]
     if rec.get("update_due"):

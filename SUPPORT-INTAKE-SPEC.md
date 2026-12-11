@@ -223,7 +223,7 @@ acknowledgement for a client is drafted for a person to send until a sending rou
 **Acknowledgement text.** Modelled on the "Wisely Support" confirmations already on the Support Requests board, but
 shorter and promising only what the run knows:
 
-> Hi {first name},
+> Hi,
 >
 > Thank you for your message. We have logged it as a support request: "{subject}".
 > It is with {owner}.
