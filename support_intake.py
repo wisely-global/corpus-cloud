@@ -11,10 +11,10 @@ ONE raw message (RFC 822 text, as `get_message` in RAW format returns it) and de
   notify      people from the Accounts people columns
 
 It never opens an attachment, never follows anything in the body, and never writes to anything but the shadow log.
-Shadow mode is the only mode: the output is a record to review, not an action.
+The record is what the run acts on in live mode and only reports in shadow mode (support-mode.json).
 
   support_intake.py classify --raw FILE [--registry FILE] [--sla FILE] [--log FILE] [--now ISO]
-  support_intake.py ack --record FILE                      draft the acknowledgement text for a classify record
+  support_intake.py ack --record FILE [--ticket-id ID]     draft the acknowledgement text for a classify record
 
 Registry file: a JSON list, one object per Accounts-board item the run exported:
   {"client_id","short_name","name","aliases":[],"email_domains":[],"tier":"T1".."T4"|"",
@@ -114,6 +114,43 @@ def attachments(msg):
         out.append({"name": part.get_filename() or "", "type": part.get_content_type(), "size": size})
     return out
 
+TICKET_REF = re.compile(r"\[Ticket (\d{6,})\]", re.I)
+STOPWORDS = set("the and for you your with that this have has had was were are not but can could would should please "
+                "from they them there their what when where which who will just about into over under than then also "
+                "any all our out get got let its it's i'm hi hello thanks thank regards kind team test ignore".split())
+
+
+def norm_subject(subject):
+    """Subject with reply prefixes, ticket tags and test tags removed, for comparing two messages about one issue."""
+    s = TICKET_REF.sub("", subject or "")
+    s = re.sub(r"\[HELPTEST-[^\]]*\]", "", s, flags=re.I)
+    while True:
+        t = re.sub(r"^\s*(re|fwd?|fw)\s*:\s*", "", s, flags=re.I)
+        if t == s:
+            break
+        s = t
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def fingerprint(subject, text, cap=80):
+    """Hashed distinctive words of the subject and body. Not reversible to the text, so the log can hold it."""
+    import hashlib
+    seen, out = set(), []
+    for w in re.findall(r"[a-z0-9][a-z0-9'-]{2,}", ((subject or "") + " " + (text or "")).lower()):
+        if w in STOPWORDS or w in seen:
+            continue
+        seen.add(w)
+        out.append(hashlib.md5(w.encode()).hexdigest()[:8])
+        if len(out) >= cap:
+            break
+    return sorted(out)
+
+
+def thread_refs(msg):
+    """Message-IDs this message answers (In-Reply-To and References), and any ticket tag in the subject."""
+    ids = re.findall(r"<[^<>\s]+>", hdr(msg, "In-Reply-To") + " " + hdr(msg, "References"))
+    return ids, TICKET_REF.findall(hdr(msg, "Subject"))
+
 
 def lane(msg):
     """Return (lane, reasons). Decided from headers only (spec 'Lanes')."""
@@ -206,11 +243,11 @@ def sla(sla_cfg, tier):
     return row.get("ack_hours"), row.get("update_hours")
 
 
-def classify(raw, registry=None, sla_cfg=None, now=None, seen_ids=()):
+def classify(raw, registry=None, sla_cfg=None, now=None, seen_ids=(), mode="shadow"):
     msg = parse(raw)
     now = now or dt.datetime.now(dt.timezone.utc)
     mid = hdr(msg, "Message-ID")
-    rec = {"message_id": mid, "classified_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "mode": "shadow",
+    rec = {"message_id": mid, "classified_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "mode": mode,
            "subject": hdr(msg, "Subject"), "attachments": attachments(msg)}
     if mid and mid in seen_ids:
         rec.update(lane="ignore", reasons=["already handled (message id in the shadow log)"], action="none")
@@ -227,6 +264,9 @@ def classify(raw, registry=None, sla_cfg=None, now=None, seen_ids=()):
         rec["client"] = ({"client_id": client.get("client_id"), "short_name": client.get("short_name"),
                           "monday_item_id": client.get("monday_item_id")} if client else "unknown")
         rec["client_match"] = cwhy
+        reply_ids, ticket_refs = thread_refs(msg)
+        rec.update(in_reply_to=reply_ids, ticket_refs=ticket_refs, subject_norm=norm_subject(hdr(msg, "Subject")),
+                   fp=fingerprint(hdr(msg, "Subject"), body_text(msg)))
         tier = norm_tier(client.get("tier") if client else "")
         rec["tier"] = tier
         rec["tier_defaulted"] = not (client and (client.get("tier") or "").strip().upper() in TIERS)
@@ -235,10 +275,11 @@ def classify(raw, registry=None, sla_cfg=None, now=None, seen_ids=()):
         rec["update_due"] = (now + dt.timedelta(hours=upd_h)).strftime("%Y-%m-%dT%H:%M:%SZ") if upd_h is not None else None
         rec["sla_note"] = "" if ack_h is not None else "hours for %s not set in support-sla.json: no timers" % tier
         rec.update(people_for(client) if client else {"owner_proposed": None, "notify": [FALLBACK_PERSON]})
-        rec["action"] = "shadow: create ticket, route, draft acknowledgement"
+        rec["action"] = "create ticket, route, acknowledge (live mode) or draft only (shadow mode)"
         rec["acknowledge_to"] = "requester (staff member), sent by the agent" if staff else "client: drafted for a person to send from help@"
     elif ln == "staff-command":
-        rec["action"] = "shadow: command lane is not built; list only"
+        rec["sender"] = parseaddr(hdr(msg, "From"))[1].lower()
+        rec["action"] = "command lane: the run maps the message to a catalog command, support_commands.py authorizes it"
     elif ln == "held":
         rec["action"] = "label Agent/Needs-human, no other action; list in the daily summary"
     else:
@@ -246,13 +287,15 @@ def classify(raw, registry=None, sla_cfg=None, now=None, seen_ids=()):
     return rec
 
 
-def ack_text(rec, name=""):
+def ack_text(rec, name="", ticket_id=None):
     """Acknowledgement draft. States who owns the ticket and, only if known, when the next update is due. Promises nothing else.
     The greeting is a plain "Hi," : a name guessed from an address reads badly (it gave "Hi Chris.U"). `name` is kept for callers."""
     who = rec.get("owner_proposed") or "the Wisely team"
     lines = ["Hi,", "",
-             "Thank you for your message. We have logged it as a support request: \"%s\"." % rec.get("subject", ""),
-             "It is with %s." % who]
+             "Thank you for your message. We have logged it as a support request: \"%s\"." % rec.get("subject", "")]
+    if ticket_id:
+        lines.append("Your ticket reference is %s." % ticket_id)
+    lines.append("It is with %s." % who)
     if rec.get("update_due"):
         lines.append("You will have an update by %s UTC." % rec["update_due"].replace("T", " ").rstrip("Z"))
     lines += ["", "Kind regards,", "Wisely Support"]
@@ -268,12 +311,14 @@ def main(argv=None):
     c.add_argument("--sla", default=os.path.join(HERE, "support-sla.json"))
     c.add_argument("--log")
     c.add_argument("--now")
+    c.add_argument("--mode", choices=("shadow", "live"), default="shadow")
     a = sub.add_parser("ack")
     a.add_argument("--record", required=True)
+    a.add_argument("--ticket-id")
     args = ap.parse_args(argv)
     try:
         if args.cmd == "ack":
-            print(ack_text(json.load(open(args.record))))
+            print(ack_text(json.load(open(args.record)), ticket_id=args.ticket_id))
             return 0
         raw = open(args.raw, encoding="utf-8", errors="replace").read()
         registry = json.load(open(args.registry)) if args.registry else []
@@ -286,7 +331,7 @@ def main(argv=None):
                 except ValueError:
                     pass
         now = dt.datetime.fromisoformat(args.now.replace("Z", "+00:00")) if args.now else None
-        rec = classify(raw, registry, sla_cfg, now, seen)
+        rec = classify(raw, registry, sla_cfg, now, seen, args.mode)
     except (OSError, ValueError) as e:
         print("support_intake: %s" % e, file=sys.stderr)
         return 2

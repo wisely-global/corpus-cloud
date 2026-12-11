@@ -111,6 +111,8 @@ function trimRaw(raw) {
 // Folder ids on the Operations drive (Wisely Shared Config/support-intake). Not secrets. A script property of the same
 // name overrides them, so a moved folder needs no code change.
 var DEFAULTS = {
+  OUTBOX_FOLDER_ID: '1v6BcMlDgjT9OtY-1_EzMckV6mGPpZa7S',
+  OUTBOX_SENT_FOLDER_ID: '1IhYvyPHkIAOaUHfbDx1CkDOUuJh4pLb1',
   STAGED_FOLDER_ID: '18jlAhS2jkkrAMbltIbcHA4qf7kH8Y-tG',
   DONE_FOLDER_ID: '1RrgFRVDdTJtz3wzHnp7ZBS_pQw0_C2G_',
   INTAKE_FOLDER_ID: '1EEQd28TJJkzsLXe2UqIuhwnHOCve5cuK'
@@ -128,6 +130,75 @@ function writeText(folder, name, text) {
   var it = folder.getFilesByName(name);
   if (it.hasNext()) { it.next().setContent(text); return; }
   folder.createFile(name, text, MimeType.PLAIN_TEXT);
+}
+
+// ---- Outbox: acknowledgements the run wants sent from help@ ----------------------------------------------------
+// The Gmail connector can only send as ai@. This script runs as ai@ and can send from a verified send-as alias, so
+// the run writes a small JSON file to the outbox folder and this function sends it. It sends only what validateOutbox
+// accepts, only once help@ is a send-as alias on this account, and moves every file it handles to outbox-sent with
+// a result, so nothing is ever sent twice.
+var OUTBOX_FROM = 'help@wiselyglobal.tech';
+var OUTBOX_MAX = 20;
+var OUTBOX_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
+var OWN_ADDRESSES = ['help@wiselyglobal.tech', 'ai@wiselyglobal.tech'];
+
+function validateOutbox(entry, aliases, nowMs) {
+  function fail(r) { return { ok: false, reason: r }; }
+  if (!entry || typeof entry !== 'object') return fail('not an object');
+  if (!/^[A-Za-z0-9_-]{3,80}$/.test(String(entry.id || ''))) return fail('bad id');
+  if (entry.from !== OUTBOX_FROM) return fail('from must be ' + OUTBOX_FROM);
+  var have = (aliases || []).map(function (a) { return String(a).toLowerCase(); });
+  if (have.indexOf(OUTBOX_FROM) < 0) return fail('help@ is not a send-as alias on this account');
+  var to = String(entry.to || '').trim();
+  if (!/^[^\s@,;<>"()]+@[^\s@,;<>"()]+\.[^\s@,;<>"()]+$/.test(to)) return fail('to must be one plain address');
+  if (OWN_ADDRESSES.indexOf(to.toLowerCase()) >= 0) return fail('to is one of our own addresses');
+  if (typeof entry.subject !== 'string' || !entry.subject || entry.subject.length > 200 || /[\r\n]/.test(entry.subject)) return fail('bad subject');
+  if (typeof entry.body !== 'string' || !entry.body || entry.body.length > 4000) return fail('bad body');
+  var made = Date.parse(entry.createdAt || '');
+  if (isNaN(made)) return fail('no createdAt');
+  if (nowMs - made > OUTBOX_MAX_AGE_MS) return fail('older than 7 days: not sent');
+  return { ok: true, to: to };
+}
+
+function sendOutbox(beat) {
+  var outbox = DriveApp.getFolderById(prop('OUTBOX_FOLDER_ID'));
+  var sent = DriveApp.getFolderById(prop('OUTBOX_SENT_FOLDER_ID'));
+  var aliases = GmailApp.getAliases();
+  var info = { sent: 0, refused: 0, waiting: 0, blocked: null };
+  beat.outbox = info;
+  var files = outbox.getFiles(), list = [];
+  while (files.hasNext()) { var f = files.next(); if (/\.json$/.test(f.getName())) list.push(f); }
+  list.sort(function (a, b) { return a.getDateCreated() - b.getDateCreated(); });
+  var have = aliases.map(function (a) { return String(a).toLowerCase(); });
+  if (list.length && have.indexOf(OUTBOX_FROM) < 0) {
+    info.waiting = list.length;
+    info.blocked = 'help@ is not a send-as alias on this account';
+    return;
+  }
+  for (var i = 0; i < list.length && info.sent < OUTBOX_MAX; i++) {
+    var file = list[i], name = file.getName(), result;
+    try {
+      if (exists(sent, name)) {                       // already handled: never send twice
+        file.setTrashed(true);
+        continue;
+      }
+      var entry = JSON.parse(file.getBlob().getDataAsString());
+      var v = validateOutbox(entry, aliases, Date.now());
+      if (!v.ok) {
+        result = { status: 'refused', reason: v.reason };
+        info.refused++;
+      } else {
+        GmailApp.sendEmail(v.to, entry.subject, entry.body, { from: OUTBOX_FROM, name: 'Wisely Support', replyTo: OUTBOX_FROM });
+        result = { status: 'sent', sentAt: new Date().toISOString() };
+        info.sent++;
+      }
+      writeText(sent, name.replace(/\.json$/, '') + '.result.json', JSON.stringify(result));
+      file.moveTo(sent);
+    } catch (e) {
+      beat.errors.push({ id: 'outbox:' + name, error: String(e).slice(0, 200) });   // never message content
+    }
+  }
+  info.waiting = Math.max(0, list.length - info.sent - info.refused);
 }
 
 function stageMail() {
@@ -162,6 +233,7 @@ function stageMail() {
       }
     }
   }
+  try { sendOutbox(beat); } catch (e) { beat.errors.push({ id: 'outbox', error: String(e).slice(0, 200) }); }
   beat.finishedAt = new Date().toISOString();
   writeText(intake, 'heartbeat.json', JSON.stringify(beat, null, 1));
 }
@@ -176,4 +248,4 @@ function setup() {
   stageMail();
 }
 
-if (typeof module !== 'undefined') module.exports = { trimRaw: trimRaw, splitHeadBody: splitHeadBody };
+if (typeof module !== 'undefined') module.exports = { trimRaw: trimRaw, splitHeadBody: splitHeadBody, validateOutbox: validateOutbox };
