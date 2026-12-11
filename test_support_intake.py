@@ -65,6 +65,23 @@ class Lane(unittest.TestCase):
         raw = "\n".join(l for l in group_msg().split("\n") if not l.startswith("X-Original-Authentication"))
         self.assertEqual(si.lane(si.parse(raw))[0], "held")
 
+    def monday_msg(self, auth="mx.google.com; dkim=pass header.i=@apse2.monday.com; spf=pass; dmarc=pass (p=REJECT) header.from=monday.com",
+                   frm="Automations via monday.com <notifications@monday.com>"):
+        return direct_msg(frm=frm, auth=auth).replace("From: S <%s>" % frm, "From: %s" % frm)
+
+    def test_verified_monday_notification_is_ignored(self):
+        self.assertEqual(si.lane(si.parse(self.monday_msg()))[0], "ignore")
+
+    def test_unverified_monday_lookalike_is_still_held(self):
+        for auth in ("mx; dkim=pass; spf=pass; dmarc=fail header.from=monday.com", "mx; dkim=pass; spf=pass"):
+            self.assertEqual(si.lane(si.parse(self.monday_msg(auth=auth)))[0], "held", auth)
+        fake = self.monday_msg(frm="Billing <notifications@monday.com.evil.example>")
+        self.assertNotEqual(si.lane(si.parse(fake))[0], "ignore")
+
+    def test_shared_mailbox_is_ignored_not_a_command(self):
+        self.assertEqual(si.lane(si.parse(direct_msg(frm="team@wiselyglobal.tech")))[0], "ignore")
+        self.assertEqual(si.lane(si.parse(direct_msg(frm="sasha.j@wiselyglobal.tech")))[0], "staff-command")
+
     def test_auto_reply_ignored(self):  # T17 markers
         raw = group_msg(subject="Automatic reply: Make error", extra="Auto-Submitted: auto-generated\nX-Auto-Response-Suppress: All")
         self.assertEqual(si.lane(si.parse(raw))[0], "ignore")
