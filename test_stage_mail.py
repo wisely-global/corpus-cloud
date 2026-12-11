@@ -98,6 +98,49 @@ class ClassifierReadsTheStagedCopy(unittest.TestCase):
         raw = multipart_raw()
         self.assertEqual(si.classify(raw, self.REG, {})["lane"], si.classify(trim(raw)["eml"], self.REG, {})["lane"])
 
+OUTBOX_CLI = os.path.join(HERE, "apps-script", "outbox_cli.js")
+NOW_MS = 1796950000000   # 2026-12-11
+
+
+def validate(entry, aliases=("ai@wiselyglobal.tech", "help@wiselyglobal.tech"), now=NOW_MS):
+    out = subprocess.run([NODE, OUTBOX_CLI], input=json.dumps({"entry": entry, "aliases": list(aliases), "now": now}),
+                         capture_output=True, text=True, check=True).stdout
+    return json.loads(out)
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class OutboxValidation(unittest.TestCase):
+    def entry(self, **kw):
+        import support_tickets as st, datetime as dt
+        rec = {"subject": "Make error", "requester": "cat@client.example"}
+        e = st.outbox_entry(rec, "1234567890", "Hi,\n\nThanks.", dt.datetime.fromtimestamp(NOW_MS / 1000, dt.timezone.utc))
+        e.update(kw)
+        return e
+
+    def test_the_entry_the_run_writes_is_accepted(self):
+        self.assertEqual(validate(self.entry()), {"ok": True, "to": "cat@client.example"})
+
+    def test_nothing_is_sent_until_help_is_an_alias(self):
+        r = validate(self.entry(), aliases=("ai@wiselyglobal.tech",))
+        self.assertFalse(r["ok"]); self.assertIn("send-as", r["reason"])
+
+    def test_only_help_may_be_the_sender(self):
+        self.assertFalse(validate(self.entry(**{"from": "ai@wiselyglobal.tech"}))["ok"])
+
+    def test_one_plain_recipient_only(self):
+        for to in ("a@x.com, b@x.com", "A <a@x.com>", "a@x.com\nBcc: b@x.com", "nobody", "help@wiselyglobal.tech", "ai@wiselyglobal.tech"):
+            self.assertFalse(validate(self.entry(to=to))["ok"], to)
+
+    def test_subject_and_body_limits(self):
+        self.assertFalse(validate(self.entry(subject="Hi\nBcc: x@y.com"))["ok"])
+        self.assertFalse(validate(self.entry(subject="x" * 201))["ok"])
+        self.assertFalse(validate(self.entry(body=""))["ok"])
+        self.assertFalse(validate(self.entry(body="x" * 4001))["ok"])
+
+    def test_stale_entry_is_refused(self):
+        self.assertFalse(validate(self.entry(), now=NOW_MS + 8 * 24 * 3600 * 1000)["ok"])
+        self.assertFalse(validate(self.entry(createdAt="not a date"))["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

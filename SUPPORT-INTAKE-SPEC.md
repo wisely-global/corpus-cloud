@@ -148,8 +148,13 @@ The registry is the monday **Accounts** board (id `5027977959`): `Client ID` (`t
 
 - A reply in an existing thread updates that thread's ticket. A reply from a staff member to a client updates the
   status to `With owner` and records who replied, so nobody nudges them (T02).
-- A new thread that repeats an open ticket is detected by comparing client, contact and the text of the issue, not by
-  thread or subject (T12). It is linked to the existing ticket. It is not opened as a new one.
+- A new thread that repeats an open ticket is detected by comparing client and the text of the issue, not by thread
+  or subject alone (T12). Built 2026-12-11 in `support_tickets.py dedupe`, in this order: a message that answers one on a
+  ticket (In-Reply-To or References) or carries its `[Ticket N]` tag is a **reply** and is added to that ticket; the same
+  sender repeating the same subject within 14 days is a **duplicate**; the same client (or sender) with at least 75% of
+  the distinctive words in common is a **duplicate**, 50% is a **possible** duplicate (opened as its own ticket, linked and
+  flagged for a person). A duplicate or reply is never opened as a new ticket. The comparison uses hashed words held in
+  the dedupe log, not the text. Text alone, with no client or sender in common, never matches.
 - **Auto-reply rule (from T17).** A message is an auto-reply, and is ignored (no ticket, no reply, logged as
   `ignore`), when any one of these holds: `Auto-Submitted` is anything but `no` (a real one is `auto-generated`);
   `X-Auto-Response-Suppress` is present (real value `All`); `X-Autoreply` is present; `Precedence` is `bulk`,
@@ -217,8 +222,18 @@ an address that was not given to them and could split the thread. So:
 | Owner nudges, escalations, summaries | The agent, from ai@ or Slack |
 | Anything to a client | A person, from help@, using the agent's draft |
 
-The standard acknowledgement for staff-on-behalf tickets goes to the staff member, not the client. The standard
-acknowledgement for a client is drafted for a person to send until a sending route for help@ exists.
+The standard acknowledgement for staff-on-behalf tickets goes to the staff member, not the client.
+
+**Decided 2026-12-11: acknowledgements are sent automatically, with the ticket id.** The Gmail connector cannot set
+From, so a client's acknowledgement goes through an outbox: the run writes `ack-<ticket id>.json` to
+`Wisely Shared Config/support-intake/outbox` and the Apps Script (`apps-script/stage_mail.gs`, `sendOutbox`) sends it
+from `help@wiselyglobal.tech`, as a message with the subject `Re: <subject> [Ticket <id>]`. It sends only once help@ is
+a verified send-as alias on the ai@ account (requested from IT on 2026-12-11), and the script needs the extra
+`gmail.send` scope authorised. Until then the files wait in the outbox and the heartbeat says why. A reply that carries
+the `[Ticket <id>]` tag, or answers the message, is attached to that ticket (see Duplicates). Rules in code
+(`support_tickets.py ack-route`): staff senders are acknowledged from ai@; a client sender only when the original DKIM
+passes and SPF or DMARC passes, so a forged From cannot make us write to a third party; never to our own addresses; a
+reply or duplicate of an existing ticket gets no new acknowledgement; at most 10 acknowledgements per run.
 
 **Acknowledgement text.** Modelled on the "Wisely Support" confirmations already on the Support Requests board, but
 shorter and promising only what the run knows:
@@ -321,7 +336,7 @@ copy of each new unread inbox message to `Wisely Shared Config/support-intake/st
 |---|---|---|
 | 0 | Spam bypass in place (done); T05 and T07 repeated; real out-of-office test (done, T17) | Outside test mail reaches the inbox (met for group mail, T18) |
 | 1 | Shadow mode: the agent classifies and drafts but sends and changes nothing. Output goes to a review channel | Two weeks with the lane and client match correct on every message reviewed |
-| 2 | Tickets created, routed and chased. Staff acknowledgements sent. Client replies drafted | Owners use it; held count is stable |
+| 2 | Tickets created and routed; acknowledgements sent automatically (staff from ai@, clients from help@ through the outbox); staff commands answered. Chasing is not built. Switched on 2026-12-11 by `support-mode.json` (mode, tickets, acknowledgements, commands) | Owners use it; held count is stable |
 | 3 | Known-solutions drafts for low-stakes categories, still sent by a person | Approval rate on drafts is consistently high |
 | 4 | Decide whether any category may be sent without approval | A separate decision, with the approval log as evidence |
 
@@ -337,13 +352,14 @@ board), notifications (Accounts people columns), tier column (Tier, empty is T4)
 3. **Known-solutions library.** Nine entries in `KNOWN-SOLUTIONS-DRAFT.md`, all approved by Chris Upton on 2026-12-10.
    They may be used for drafts to staff (never sent to a client by the agent) once phase 3 opens; review by 2027-03-10.
    KS-03's Make point still rests on a 2024 consultant reply, not documentation.
-5. **Sending as help@.** Needs a route other than the connector, or stays a human step.
+5. **Sending as help@.** Route built (the outbox and the Apps Script). Waiting on IT to add help@ as a send-as alias on
+   ai@, then on the script's `gmail.send` scope being authorised. Chasing owners (nudges and escalation) is not built.
 6. **Raw header limits.** Resolved by staging (above): attachment mail no longer needs the connector's RAW mode.
 7. **Direct outside mail to ai@ (T19) and a neutral display name (T20).** Not re-tested; check before go-live if
    outside senders are expected to write to ai@ directly.
-8. **Staff command lane.** Tiers and commands are in `INBOX-POLICY.md` and still to be decided there.
-9. **Duplicate detection by content (T12).** Needs the run's judgement, not the script: compare client, contact and the
-   text of the issue against open tickets. Not built.
+8. **Staff command lane.** Built 2026-12-11 (`support_commands.py`, step 4f of the run). The agreed list and who may use
+   each tier are rules in code; anything not in the list is Tier 3 and nothing is done.
+9. **Duplicate detection (T12).** Built 2026-12-11 (see Duplicates and threads).
 10. **Shadow run.** Built: `job-prompt-support-intake.md` (the scheduled task's instructions), `support_registry.py` (Accounts
     board read to registry file) and `support_intake.py`. It runs weekdays at 06:47 to 20:47 NZ time, reads the staged copies
     of unread ai@ inbox mail from the last 3 days (see Staging; Spam is not reached), classifies each message, and posts one summary to the

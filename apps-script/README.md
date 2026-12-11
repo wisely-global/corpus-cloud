@@ -35,3 +35,22 @@ admins as needed; the source of truth is this folder in the repo (copy changes i
 
 `trimRaw` is a pure function tested under Node: `python3 test_stage_mail.py` (it also checks that `support_intake.py` reads a
 trimmed copy the same way as the original). The Drive and Gmail parts are not unit-tested; the heartbeat is their check.
+
+## Outbox: acknowledgements sent from help@
+
+From 2026-12-11 the same script also sends the acknowledgements the run queues for clients. The run writes
+`ack-<ticket id>.json` to `Wisely Shared Config/support-intake/outbox`; each time the script runs it sends what
+`validateOutbox` accepts, from `help@wiselyglobal.tech`, then moves the file and a `.result.json` to `outbox-sent`.
+Nothing is sent until `help@` is a verified send-as alias on this account (`GmailApp.getAliases()` must list it); until
+then the files wait and the heartbeat's `outbox.blocked` says why.
+
+To update the deployed script:
+1. Replace `Code.gs` with `stage_mail.gs` and `appsscript.json` with the file in this folder (it adds the
+   `gmail.send` scope). The outbox folder ids are built in.
+2. Run `stageMail` once and approve the new Gmail send permission. The existing 5-minute trigger keeps running; no new
+   trigger is needed.
+3. Check `heartbeat.json`: it now has an `outbox` object with `sent`, `refused`, `waiting` and `blocked`.
+
+Limits in code: one plain recipient, never our own addresses, subject under 200 characters with no line break, body
+under 4000, entries older than 7 days refused, at most 20 sends per run, and a file already in `outbox-sent` is never sent
+again.

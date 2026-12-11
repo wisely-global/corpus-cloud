@@ -1,0 +1,7 @@
+{
+  "_note": "Read by job-prompt-support-intake.md at the start of every run. mode: live or shadow. Anything else, or an unreadable file, means shadow. In shadow the run classifies and reports and changes nothing but marking handled mail read. In live each switch below turns on one capability.",
+  "mode": "live",
+  "tickets": true,
+  "acknowledgements": true,
+  "commands": true
+}

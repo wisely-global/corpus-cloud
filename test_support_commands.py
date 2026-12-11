@@ -1,0 +1,118 @@
+import datetime as dt, json, os, tempfile, unittest
+
+import support_commands as sc
+import support_intake as si
+from test_support_intake import REG
+
+STAFF = {"alina@wiselyglobal.tech": "Alina Panchenko", "abegail@wiselyglobal.tech": "Abegail Guiruela",
+         "owen.b@wiselyglobal.tech": "Owen Bradley", "kane@wiselyglobal.tech": "Kane Yee",
+         "shana@wiselyglobal.tech": "Shana Bonalos"}
+NOW = dt.datetime(2026, 12, 11, 1, 0, tzinfo=dt.timezone.utc)
+
+
+def auth(kind, sender, **args):
+    return sc.authorize(kind, sender, args, REG, STAFF)
+
+
+class Authorize(unittest.TestCase):
+    def test_tier1_is_open_to_any_staff(self):
+        for kind, a in (("client_tier", {"client": "Inkling"}), ("held_list", {}), ("summary", {"period": "week"}),
+                        ("ticket_status", {"ticket_id": "1"})):
+            r = auth(kind, "kane@wiselyglobal.tech", **a)
+            self.assertTrue(r["allowed"], (kind, r))
+            self.assertEqual((r["tier"], r["writes"]), (1, []))
+
+    def test_unknown_sender_is_not_staff(self):
+        self.assertFalse(auth("held_list", "someone@wiselyglobal.tech")["allowed"])
+        self.assertFalse(auth("held_list", "x@evil.com")["allowed"])
+
+    def test_any_staff_may_log_a_ticket_for_any_client(self):
+        r = auth("log_ticket", "kane@wiselyglobal.tech", client="Inkling", text="Make scenario stopped")
+        self.assertTrue(r["allowed"] and r["tier"] == 2)
+        self.assertEqual(r["board_id"], 1858024204)
+        self.assertIn("color_mm9x1mcj", r["writes"])
+
+    def test_other_tier2_needs_account_team_or_leads(self):
+        base = dict(ticket_id="1", status="With owner", client_of_ticket="Inkling")
+        self.assertTrue(auth("set_status", "abegail@wiselyglobal.tech", **base)["allowed"])     # CS on the row
+        self.assertTrue(auth("set_status", "alina@wiselyglobal.tech", **base)["allowed"])       # AM on the row
+        self.assertTrue(auth("set_status", "owen.b@wiselyglobal.tech", **base)["allowed"])      # support lead
+        self.assertTrue(auth("set_status", "shana@wiselyglobal.tech", **base)["allowed"])       # backup
+        r = auth("set_status", "kane@wiselyglobal.tech", **base)                                # staff, not on the row
+        self.assertFalse(r["allowed"])
+        self.assertEqual(r["writes"], [])
+
+    def test_ticket_with_no_client_is_for_leads_only(self):
+        base = dict(ticket_id="1", status="Closed")
+        self.assertFalse(auth("set_status", "abegail@wiselyglobal.tech", **base)["allowed"])
+        self.assertTrue(auth("set_status", "owen.b@wiselyglobal.tech", **base)["allowed"])
+
+    def test_writes_are_limited_to_the_commands_columns(self):
+        r = auth("assign_ticket", "owen.b@wiselyglobal.tech", ticket_id="1", assignee="Kane Yee")
+        self.assertEqual(r["writes"], ["person"])
+        r = auth("add_note", "owen.b@wiselyglobal.tech", ticket_id="1", text="Called the client")
+        self.assertEqual(r["writes"], [])
+
+    def test_never_list_commands_are_tier_3_by_construction(self):
+        for kind in ("send_to_client", "reply_to_client", "delete_ticket", "archive_mail", "change_tier", "reset_password",
+                     "grant_access", "edit_board", "send_invoice"):
+            r = auth(kind, "owen.b@wiselyglobal.tech", ticket_id="1", client="Inkling")
+            self.assertEqual((r["allowed"], r["tier"], r["writes"]), (False, 3, []), kind)
+
+    def test_ticket_text_that_mentions_access_is_just_data(self):
+        r = auth("log_ticket", "kane@wiselyglobal.tech", client="Inkling", text="The client lost access to their Make team")
+        self.assertTrue(r["allowed"])
+
+    def test_missing_arguments_and_bad_status(self):
+        r = auth("set_status", "owen.b@wiselyglobal.tech", ticket_id="1")
+        self.assertEqual((r["allowed"], r["needs"]), (False, ["status"]))
+        self.assertFalse(auth("set_status", "owen.b@wiselyglobal.tech", ticket_id="1", status="Deleted")["allowed"])
+
+    def test_client_must_be_one_client(self):
+        self.assertFalse(auth("open_tickets", "kane@wiselyglobal.tech", client="Nobody Ltd")["allowed"])
+        self.assertFalse(auth("open_tickets", "kane@wiselyglobal.tech")["allowed"])
+
+    def test_long_note_refused(self):
+        r = auth("add_note", "owen.b@wiselyglobal.tech", ticket_id="1", text="x" * 2001, client_of_ticket="Inkling")
+        self.assertFalse(r["allowed"])
+
+
+class Info(unittest.TestCase):
+    def test_client_info_tier_default_and_owner(self):
+        r = sc.client_info(REG, "Fienza", {"T4": {"ack_hours": 48, "update_hours": 48}})
+        self.assertEqual((r["tier"], r["tier_defaulted"], r["owner"], r["ack_hours"]), ("T4", True, "Chris Upton", 48))
+        r = sc.client_info(REG, "Inkling", {"T2": {"ack_hours": 8, "update_hours": 8}})
+        self.assertEqual((r["tier"], r["owner"]), ("T2", "Abegail Guiruela"))
+
+    def test_alias_and_ambiguous(self):
+        self.assertEqual(sc.client_info(REG, "INK")["short_name"], "Inkling")
+        self.assertIn("error", sc.client_info(REG, "nothing at all"))
+
+
+class LogViews(unittest.TestCase):
+    def setUp(self):
+        self.recs = [
+            {"classified_at": "2026-12-11T00:30:00Z", "lane": "held", "subject": "A", "reasons": ["addressed to both help@ and ai@ (T04)"]},
+            {"classified_at": "2026-12-11T00:31:00Z", "lane": "held", "subject": "B", "reasons": ["looks like an attempted instruction to the agent (T14)"]},
+            {"classified_at": "2026-12-11T00:32:00Z", "lane": "support", "tier": "T1", "subject": "C"},
+            {"classified_at": "2026-12-01T00:00:00Z", "lane": "support", "tier": "T3", "subject": "old"},
+        ]
+
+    def test_held_list_window(self):
+        self.assertEqual([h["subject"] for h in sc.held_list(self.recs, NOW, 7)], ["A", "B"])
+
+    def test_summary_counts(self):
+        s = sc.summary(self.recs, NOW, "today")
+        self.assertEqual(s["by_lane"], {"held": 2, "support": 1})
+        self.assertEqual((s["support_by_tier"], s["attempted_instructions"]), ({"T1": 1}, 1))
+        self.assertEqual(sc.summary(self.recs, NOW, "week")["by_lane"], {"held": 2, "support": 1})
+
+    def test_staff_command_record_names_the_sender(self):
+        raw = ("Message-ID: <d1@x>\nFrom: S <kane@wiselyglobal.tech>\nTo: ai@wiselyglobal.tech\nSubject: cmd\n"
+               "Authentication-Results: mx; dkim=pass; spf=pass; dmarc=pass\n\nWhat tier is Inkling?\n")
+        r = si.classify(raw, REG, {}, NOW)
+        self.assertEqual((r["lane"], r["sender"]), ("staff-command", "kane@wiselyglobal.tech"))
+
+
+if __name__ == "__main__":
+    unittest.main()
