@@ -36,6 +36,23 @@ class Lane(unittest.TestCase):
         raw = 'Message-ID: <s@x>\nFrom: X <x@evil.com>\nTo: "help@wiselyglobal.tech" <ai@wiselyglobal.tech>\nSubject: hi\n\nbody\n'
         self.assertEqual(si.lane(si.parse(raw))[0], "held")
 
+    def real_group(self, return_path):
+        # The shape of live group mail as Gmail stores it: no Sender header, the group's own Return-Path.
+        return group_msg().replace("Sender: help@wiselyglobal.tech\n", "").replace(
+            "Return-Path: <cat@fienza.com>", "Return-Path: <%s>" % return_path)
+
+    def test_live_group_mail_without_sender_header_is_support(self):
+        raw = self.real_group("help+bncBDWMZCFH44CRBMEC5XMAMGQEVN3AUGI@wiselyglobal.tech")
+        self.assertEqual(si.lane(si.parse(raw))[0], "support")
+
+    def test_missing_sender_and_outside_return_path_is_held(self):
+        raw = self.real_group("cat@fienza.com")
+        self.assertEqual(si.lane(si.parse(raw))[0], "held")
+
+    def test_lookalike_return_path_on_another_domain_is_held(self):
+        raw = self.real_group("help+abc@evil.com")
+        self.assertEqual(si.lane(si.parse(raw))[0], "held")
+
     def test_partial_group_headers_held(self):
         raw = group_msg().replace("X-Google-Group-Id: 378350487335\n", "")
         self.assertEqual(si.lane(si.parse(raw))[0], "held")

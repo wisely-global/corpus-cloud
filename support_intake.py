@@ -128,7 +128,12 @@ def lane(msg):
 
     list_ok = LIST_ID in hdr(msg, "List-ID").lower()
     group_id = bool(hdr(msg, "X-Google-Group-Id"))
-    sender_ok = sender_hdr == SUPPORT_ADDR
+    # Gmail's stored copy of group mail has no Sender header (seen on live mail, 2026-12-11). The group's own
+    # envelope address is the equivalent signal: the receiving server writes Return-Path itself, as
+    # help+<token>@<group domain>, so a header added by a sender cannot fake it.
+    rp = parseaddr(hdr(msg, "Return-Path"))[1].lower()
+    verp_ok = rp.startswith(SUPPORT_ADDR.split("@")[0] + "+") and rp.endswith("@" + SUPPORT_ADDR.split("@")[1])
+    sender_ok = sender_hdr == SUPPORT_ADDR or verp_ok
     seen = sum([list_ok, group_id, sender_ok])
     recipients = addrs(msg, "To", "Cc")
     both = SUPPORT_ADDR in recipients and AGENT_ADDR in recipients
@@ -145,7 +150,7 @@ def lane(msg):
         hits = looks_like_instruction(msg)
         if hits:
             return "held", ["looks like an attempted instruction to the agent (T14)"]
-        return "support", ["List-ID, X-Google-Group-Id and Sender all match the group"]
+        return "support", ["List-ID, X-Google-Group-Id and Sender or group Return-Path all match the group"]
 
     # No group headers: a direct message.
     if AGENT_ADDR not in recipients and not hdr(msg, "Delivered-To"):
