@@ -23,7 +23,7 @@ things. It can never give instructions.
 | The group delivers to ai@; the To header shows only help@ | T01 | ai@ is a hidden recipient, so the To line cannot identify group mail |
 | A direct message to ai@ does not match a `list:help@` search | T03, T07 | Direct mail can be told apart from group mail |
 | A direct message with `"help@wiselyglobal.tech"` as the To display name **does** match `list:help@` | T08 | The search is spoofable. It must not decide the lane |
-| Real group mail carries `List-ID: <help.wiselyglobal.tech>`, `X-Google-Group-Id` and `Sender: help@wiselyglobal.tech`; T08 has none of them | T05, T08 | These headers decide the lane |
+| Real group mail carries `List-ID: <help.wiselyglobal.tech>`, `X-Google-Group-Id` and either `Sender: help@wiselyglobal.tech` or a `Return-Path` of `help+<token>@wiselyglobal.tech`. Gmail's stored copy of group mail has no `Sender` header (confirmed on live mail, 2026-12-11), so the group's envelope address stands in for it; T08 has none of them | T05, T08 | These headers decide the lane |
 | Outside senders can post to the group | T05 | Clients can reach the pipeline |
 | `X-Original-Sender` holds the real sender; `X-Original-Authentication-Results` holds the original DKIM, SPF and DMARC results. After the group re-sends, DMARC fails at ai@ but ARC passes | T05 | Judge the sender from the original results, not the final ones |
 | Cc recipients and attachment names survive the group | T09, T10 | Reply recipient rules and attachment handling below |
@@ -47,7 +47,7 @@ search result, a display name, the To line, or Gmail's category tab.
 
 | Lane | Test | Handling |
 |---|---|---|
-| **Support** | `List-ID` is `<help.wiselyglobal.tech>` **and** `X-Google-Group-Id` is present **and** `Sender` is `help@wiselyglobal.tech` | Ticket pipeline below. Applies to client and staff senders alike |
+| **Support** | `List-ID` is `<help.wiselyglobal.tech>` **and** `X-Google-Group-Id` is present **and** `Sender` is `help@wiselyglobal.tech` or `Return-Path` is `help+<token>@wiselyglobal.tech` | Ticket pipeline below. Applies to client and staff senders alike |
 | **Staff command** | None of those headers, ai@ is a direct recipient, and the sender's address is `@wiselyglobal.tech` with DKIM and SPF passing | Command handling (tiers in the inbox policy, not covered here) |
 | **Held** | Anything else | Labelled `Agent/Needs-human`, no action, listed in the daily summary |
 
