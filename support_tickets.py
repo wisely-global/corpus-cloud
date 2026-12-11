@@ -60,6 +60,33 @@ def jaccard(a, b):
     return len(a & b) / len(a | b) if a and b else 0.0
 
 
+def log_records(text):
+    """Every JSON object in the log text, whether written one per line or pretty-printed over several lines.
+    Anything that is not a JSON object is skipped."""
+    dec, i, out = json.JSONDecoder(), 0, []
+    while True:
+        while i < len(text) and text[i] in " \t\r\n":
+            i += 1
+        if i >= len(text):
+            return out
+        try:
+            obj, j = dec.raw_decode(text, i)
+        except ValueError:
+            nl = text.find("\n", i)            # a damaged stretch: resume at the next line
+            if nl < 0:
+                return out
+            i = nl + 1
+            continue
+        if isinstance(obj, dict):
+            out.append(obj)
+        i = j
+
+
+def compact_log(text):
+    """The log as one compact JSON object per line, in order."""
+    return "".join(json.dumps(r, separators=(",", ":"), ensure_ascii=False) + "\n" for r in log_records(text))
+
+
 def candidates_from_log(lines, open_ids=None, now=None, days=WINDOW_DAYS):
     """Open tickets this run created, newest data from the log. A record without a ticket id is not a ticket."""
     now = now or _now(None)
@@ -215,13 +242,14 @@ def main(argv=None):
     r.add_argument("--dedupe")
     t = sub.add_parser("ticket-line"); t.add_argument("--record", required=True); t.add_argument("--ticket-id", required=True)
     t.add_argument("--now"); t.add_argument("--acked", choices=("ai_direct", "help_outbox", "none"))
+    k = sub.add_parser("log-compact"); k.add_argument("log")
     o = sub.add_parser("outbox"); o.add_argument("--record", required=True); o.add_argument("--ticket-id", required=True)
     o.add_argument("--ack", required=True); o.add_argument("--now")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "candidates":
             ids = json.load(open(a.open_ids)) if a.open_ids else None
-            out = candidates_from_log(open(a.log), ids, _now(a.now), a.days)
+            out = candidates_from_log([json.dumps(r) for r in log_records(open(a.log).read())], ids, _now(a.now), a.days)
         elif a.cmd == "dedupe":
             out = find_duplicate(json.load(open(a.record)), json.load(open(a.candidates)), _now(a.now))
         elif a.cmd == "values":
@@ -229,6 +257,12 @@ def main(argv=None):
                                 a.assignee_user_id, requester_name=a.requester_name)
         elif a.cmd == "ticket-line":
             out = ticket_line(json.load(open(a.record)), a.ticket_id, _now(a.now), **({"acked": a.acked} if a.acked else {}))
+        elif a.cmd == "log-compact":
+            text = open(a.log).read()
+            new = compact_log(text)
+            open(a.log, "w").write(new)
+            print("compacted: %d records" % new.count("\n"))
+            return 0
         elif a.cmd == "ack-route":
             out = ack_route(json.load(open(a.record)), a.category, json.load(open(a.dedupe)) if a.dedupe else None)
         else:
@@ -236,7 +270,8 @@ def main(argv=None):
     except (OSError, ValueError, KeyError) as e:
         print("support_tickets: %s" % e, file=sys.stderr)
         return 2
-    print(json.dumps(out, indent=2))
+    # ticket-line output is appended to the log, which holds one object per line
+    print(json.dumps(out, separators=(",", ":")) if a.cmd == "ticket-line" else json.dumps(out, indent=2))
     return 0
 
 
