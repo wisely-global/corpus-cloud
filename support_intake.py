@@ -287,6 +287,17 @@ def classify(raw, registry=None, sla_cfg=None, now=None, seen_ids=(), mode="shad
     return rec
 
 
+NZ_TZ = "Pacific/Auckland"
+
+
+def nz_time(iso_utc):
+    """'Fri 11 Dec, 7:21pm NZDT' for a UTC timestamp. Clients and staff read acknowledgements in NZ time."""
+    import zoneinfo
+    t = dt.datetime.fromisoformat(iso_utc.replace("Z", "+00:00")).astimezone(zoneinfo.ZoneInfo(NZ_TZ))
+    hour = t.hour % 12 or 12
+    return "%s %d %s, %d:%02d%s %s" % (t.strftime("%a"), t.day, t.strftime("%b"), hour, t.minute, "am" if t.hour < 12 else "pm", t.strftime("%Z"))
+
+
 def ack_text(rec, name="", ticket_id=None):
     """Acknowledgement draft. States who owns the ticket and, only if known, when the next update is due. Promises nothing else.
     The greeting is a plain "Hi," : a name guessed from an address reads badly (it gave "Hi Chris.U"). `name` is kept for callers."""
@@ -297,7 +308,7 @@ def ack_text(rec, name="", ticket_id=None):
         lines.append("Your ticket reference is %s." % ticket_id)
     lines.append("It is with %s." % who)
     if rec.get("update_due"):
-        lines.append("You will have an update by %s UTC." % rec["update_due"].replace("T", " ").rstrip("Z"))
+        lines.append("You will have an update by %s." % nz_time(rec["update_due"]))
     lines += ["", "Kind regards,", "Wisely Support"]
     return "\n".join(lines)
 
