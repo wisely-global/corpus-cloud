@@ -120,7 +120,8 @@ class Values(unittest.TestCase):
         v = st.ticket_values(r, "bug", "18abc", "18abc", "Hi,\n\nThanks.", assignee_user_id="42")
         self.assertEqual(v["text"], "cat@fienza.com")          # plain string: the column is type text
         self.assertEqual(v["text8"], "cat")
-        self.assertEqual(v["color_mm9x1mcj"], {"label": "New"})
+        self.assertEqual(v["status"], {"label": "Open"})           # the board's own Status is the source of truth
+        self.assertNotIn("color_mm9x1mcj", v)                      # the retired Ticket status column is never written
         self.assertEqual(v["dropdown_mm9xpdp3"], {"labels": ["bug"]})
         self.assertIn("18abc", v["link_mm9xq2t7"]["url"])
         self.assertEqual(v["person"], {"personsAndTeams": [{"id": 42, "kind": "person"}]})
@@ -137,6 +138,23 @@ class Values(unittest.TestCase):
     def test_sensitive_category_is_high_priority(self):
         v = st.ticket_values(rec_for(), "complaint", "t", "m", "a")
         self.assertEqual(v["status_1"], {"label": "High"})
+
+
+class OldColumns(unittest.TestCase):
+    def test_description_goes_to_the_boards_own_column_and_the_old_sla_column_is_left_alone(self):
+        r = rec_for(); r["update_hours"] = 24
+        v = st.ticket_values(r, "how-to", "t", "m", "ack", description="  The dashboard is slow.  ")
+        self.assertEqual(v["long_text"], {"text": "The dashboard is slow."})
+        self.assertNotIn("numbers", v)          # the SLA hours column is replaced by Ack due and Update due
+
+    def test_no_hours_or_description_means_no_column(self):
+        v = st.ticket_values(rec_for(), "bug", "t", "m", "ack")
+        self.assertNotIn("long_text", v)
+
+    def test_status_aliases_map_onto_the_three_board_labels(self):
+        self.assertEqual([st.status_label(x) for x in ("New", "Acknowledged", "With owner", "Resolved", "Closed", "Open")],
+                         ["Open", "Open", "Working on it", "Done", "Done", "Open"])
+        self.assertIsNone(st.status_label("Waiting on client"))
 
 
 class AckRoute(unittest.TestCase):

@@ -286,6 +286,7 @@ def classify(raw, registry=None, sla_cfg=None, now=None, seen_ids=(), mode="shad
         rec["tier"] = tier
         rec["tier_defaulted"] = not (client and (client.get("tier") or "").strip().upper() in TIERS)
         ack_h, upd_h = sla(sla_cfg, tier)
+        rec["ack_hours"], rec["update_hours"] = ack_h, upd_h
         rec["ack_due"] = (now + dt.timedelta(hours=ack_h)).strftime("%Y-%m-%dT%H:%M:%SZ") if ack_h is not None else None
         rec["update_due"] = (now + dt.timedelta(hours=upd_h)).strftime("%Y-%m-%dT%H:%M:%SZ") if upd_h is not None else None
         rec["sla_note"] = "" if ack_h is not None else "hours for %s not set in support-sla.json: no timers" % tier

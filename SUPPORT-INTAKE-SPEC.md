@@ -88,12 +88,12 @@ that the board does not have are listed under "Board changes needed" and need th
 | Category | See below | **Needs a new column** |
 | Urgency | `normal` or `urgent` (security, outage, legal, or the sender says so) | `Priority` (`status_1`): High is urgent |
 | Owner | From the Accounts people columns (see "Routing") | `Assignee` (`person`) |
-| Status | `New`, `Acknowledged`, `With owner`, `Waiting on client`, `Resolved`, `Closed` | `Status` has Open, Working on it, Done only: see "Board changes needed" |
+| Status | The board's own `Status` (`status`) is the only source of truth (decided 2026-12-14): `Open` (new, acknowledged), `Working on it` (with an owner), `Done` (resolved or closed, set by a person) | `Status` (`status`). `Waiting on client` has no label on the board; it needs one added before the agent can use it |
 | Thread | Gmail thread id and link; group message id | **Needs a new column** |
-| Received, due, last owner update | Timestamps (UTC) | `Creation Date` (`date9`), `SLA` hours (`numbers`) and `Timer`; due and last-update need new columns |
+| Received, due, last owner update | Timestamps (UTC) | `Creation Date` (`date9`) and `Timer` are set and started by the board. The old `SLA` hours column is replaced (2026-12-14) by the new `Ack due` and `Update due`, which carry the tier's hours (4, 8, 24, 48); monday also refuses Wisely AI write access to `SLA`. `Last owner update` is new |
 | Held reason | Set when the message was held, and cleared by a person | **Needs a new column** |
 | Linked tickets | Duplicates (see below) | **Needs a new column** |
-| Description | The message text, summarised | `Description` (`long_text`) |
+| Description | The message text, summarised in two to four sentences (stored as data) | `Description` (`long_text`) |
 | Acknowledgement | The text sent or drafted | `Confirmation response` (`long_text_mm648yps`); the board's existing text is the model for the standard acknowledgement below |
 | Resolution note | Written when resolved; feeds the known-solutions library | **Needs a new column** (existing items hold acknowledgements only, no resolutions) |
 
@@ -110,7 +110,7 @@ columns and statuses were left alone:
 
 | Column | Id | Type |
 |---|---|---|
-| Ticket status (New, Acknowledged, With owner, Waiting on client, Resolved, Closed) | `color_mm9x1mcj` | status |
+| ~~Ticket status~~ (RETIRED 2026-12-14: nothing reads or writes it; the board's `Status` replaces it) | `color_mm9x1mcj` | status |
 | Source (client, staff-on-behalf) | `color_mm9xzs12` | status |
 | Category (the eight below) | `dropdown_mm9xpdp3` | dropdown, one value |
 | Gmail thread | `link_mm9xq2t7` | link |
@@ -122,7 +122,7 @@ columns and statuses were left alone:
 | Resolution note | `long_text_mm9xjz94` | long text |
 | Linked tickets | `board_relation_mm9x3gdc` | connect boards (this board) |
 
-The old `Status` column stays as it is; the lifecycle lives in `Ticket status`. Nothing writes to these columns until
+The board's `Status` column is the lifecycle (the earlier plan to keep it in `Ticket status` was dropped on 2026-12-14, because the board's automations, the group moves and the client emails, all watch `Status`). Nothing writes to these columns until
 rollout phase 2.
 
 ### Categories

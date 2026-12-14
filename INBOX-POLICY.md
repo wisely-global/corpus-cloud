@@ -50,7 +50,7 @@ A command is plain English in the email; these are the meanings the run recognis
 | Command | Change | Undone by |
 |---|---|---|
 | log a ticket for client X: ... | Creates a ticket as staff-on-behalf, requester the staff member | Setting it Closed |
-| set ticket N to {status} | Changes Ticket status | Setting it back |
+| set ticket N to {status} | Changes the board's Status to Open or Working on it. Done is Tier 3: the board emails the client when an item reaches it | Setting it back |
 | note on ticket N: ... | Adds a note | Deleting the note |
 | assign ticket N to {person} | Changes Assignee | Assigning back |
 | link ticket N to ticket M | Marks a duplicate | Unlinking |
