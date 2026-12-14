@@ -30,10 +30,22 @@ class Authorize(unittest.TestCase):
         r = auth("log_ticket", "kane@wiselyglobal.tech", client="Inkling", text="Make scenario stopped")
         self.assertTrue(r["allowed"] and r["tier"] == 2)
         self.assertEqual(r["board_id"], 1858024204)
-        self.assertIn("color_mm9x1mcj", r["writes"])
+        self.assertIn("status", r["writes"])
+        self.assertNotIn("color_mm9x1mcj", r["writes"])
+
+    def test_set_status_uses_the_boards_labels_and_leaves_done_to_a_person(self):
+        base = dict(ticket_id="1", client_of_ticket="Inkling")
+        r = auth("set_status", "owen.b@wiselyglobal.tech", status="With owner", **base)
+        self.assertTrue(r["allowed"])
+        self.assertEqual((r["status_label"], r["writes"]), ("Working on it", ["status"]))
+        for word in ("Done", "Resolved", "Closed"):                 # the board emails the client at Done: Tier 3
+            r = auth("set_status", "owen.b@wiselyglobal.tech", status=word, **base)
+            self.assertEqual((r["allowed"], r["tier"], r["writes"]), (False, 3, []), word)
+        r = auth("set_status", "owen.b@wiselyglobal.tech", status="Waiting on client", **base)
+        self.assertFalse(r["allowed"])
 
     def test_other_tier2_needs_account_team_or_leads(self):
-        base = dict(ticket_id="1", status="With owner", client_of_ticket="Inkling")
+        base = dict(ticket_id="1", status="Working on it", client_of_ticket="Inkling")
         self.assertTrue(auth("set_status", "abegail@wiselyglobal.tech", **base)["allowed"])     # CS on the row
         self.assertTrue(auth("set_status", "alina@wiselyglobal.tech", **base)["allowed"])       # AM on the row
         self.assertTrue(auth("set_status", "owen.b@wiselyglobal.tech", **base)["allowed"])      # support lead
@@ -43,7 +55,7 @@ class Authorize(unittest.TestCase):
         self.assertEqual(r["writes"], [])
 
     def test_ticket_with_no_client_is_for_leads_only(self):
-        base = dict(ticket_id="1", status="Closed")
+        base = dict(ticket_id="1", status="Working on it")
         self.assertFalse(auth("set_status", "abegail@wiselyglobal.tech", **base)["allowed"])
         self.assertTrue(auth("set_status", "owen.b@wiselyglobal.tech", **base)["allowed"])
 

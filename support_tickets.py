@@ -10,7 +10,7 @@ an acknowledgement are tested rules and not judgement.
         the board still shows as open; without it every logged ticket inside the window counts.
   support_tickets.py dedupe --record FILE --candidates FILE [--now ISO]
         reply | duplicate | possible | none, and which ticket.
-  support_tickets.py values --record FILE --category C --thread-id T --message-id M --ack FILE [--ticket-id ...]
+  support_tickets.py values --record FILE --category C --thread-id T --message-id M --ack FILE [--description-file F]
         The columnValues JSON for monday create_item on the Support Requests board.
   support_tickets.py ack-route --record FILE --category C [--dedupe FILE]
         Who may be sent the acknowledgement, and by which route.
@@ -32,11 +32,27 @@ SUPPORT_BOARD_ID = 1858024204
 COLS = {
     "requestor_name": "text8", "requestor_email": "text", "accounts": "board_relation_mm5yth5p",
     "priority": "status_1", "assignee": "person", "description": "long_text", "confirmation": "long_text_mm648yps",
-    "sla_hours": "numbers", "ticket_status": "color_mm9x1mcj", "source": "color_mm9xzs12",
+    "status": "status", "source": "color_mm9xzs12",
     "category": "dropdown_mm9xpdp3", "thread": "link_mm9xq2t7", "message_id": "text_mm9xjzjk",
     "held_reason": "text_mm9xpm1g", "ack_due": "date_mm9xbt3f", "update_due": "date_mm9xx7zp",
     "last_owner_update": "date_mm9xt2e8", "resolution": "long_text_mm9xjz94", "linked": "board_relation_mm9x3gdc",
 }
+# The board's own Status column is the one source of truth (decided 2026-12-14). The earlier "Ticket status" column
+# (color_mm9x1mcj) is retired: nothing reads or writes it. Its six values map onto the board's three labels, because the
+# board's automations (group moves, the client "Resolved" email) watch Status.
+#   Open            new, acknowledged
+#   Working on it   with owner
+#   Done            resolved, closed   (the board emails the client when an item reaches Done, so a person does this)
+STATUS_LABELS = ("Open", "Working on it", "Done")
+STATUS_ALIASES = {"new": "Open", "open": "Open", "acknowledged": "Open", "with owner": "Working on it",
+                  "working on it": "Working on it", "resolved": "Done", "closed": "Done", "done": "Done"}
+
+
+def status_label(name):
+    """The board Status label for a lifecycle word, or None when the board has no such label (Waiting on client)."""
+    return STATUS_ALIASES.get((name or "").strip().lower())
+
+
 THREAD_URL = "https://mail.google.com/mail/u/0/#all/%s"
 
 DUP_SAME_ISSUE = 0.75     # same client, this much of the issue text in common: a duplicate
@@ -164,7 +180,8 @@ def _date_time(iso):
     return {"date": d.strftime("%Y-%m-%d"), "time": d.strftime("%H:%M:%S")} if d else None
 
 
-def ticket_values(rec, category, thread_id, message_id, ack, assignee_user_id=None, urgent=None, requester_name=""):
+def ticket_values(rec, category, thread_id, message_id, ack, assignee_user_id=None, urgent=None, requester_name="",
+                  description=""):
     """columnValues (a dict; the run serialises it once) for create_item on the Support Requests board."""
     if category not in CATEGORIES:
         raise ValueError("category %r is not one of %s" % (category, ", ".join(CATEGORIES)))
@@ -174,13 +191,15 @@ def ticket_values(rec, category, thread_id, message_id, ack, assignee_user_id=No
     v = {
         COLS["requestor_name"]: requester_name or rec.get("requester", "").split("@")[0],
         COLS["requestor_email"]: rec.get("requester", ""),   # a plain text column on this board, not an Email column
-        COLS["ticket_status"]: {"label": "New"},
+        COLS["status"]: {"label": "Open"},
         COLS["source"]: {"label": rec.get("source", "client")},
         COLS["category"]: {"labels": [category]},
         COLS["thread"]: {"url": THREAD_URL % thread_id, "text": "Gmail thread"},
         COLS["message_id"]: message_id,
         COLS["confirmation"]: {"text": ack},
     }
+    if description.strip():
+        v[COLS["description"]] = {"text": description.strip()[:1500]}
     client = rec.get("client")
     if isinstance(client, dict) and client.get("monday_item_id"):
         v[COLS["accounts"]] = {"item_ids": [int(client["monday_item_id"])]}
@@ -238,6 +257,7 @@ def main(argv=None):
     v = sub.add_parser("values"); v.add_argument("--record", required=True); v.add_argument("--category", required=True)
     v.add_argument("--thread-id", required=True); v.add_argument("--message-id", required=True)
     v.add_argument("--ack", required=True); v.add_argument("--assignee-user-id"); v.add_argument("--requester-name", default="")
+    v.add_argument("--description-file")
     r = sub.add_parser("ack-route"); r.add_argument("--record", required=True); r.add_argument("--category", default="other")
     r.add_argument("--dedupe")
     t = sub.add_parser("ticket-line"); t.add_argument("--record", required=True); t.add_argument("--ticket-id", required=True)
@@ -254,7 +274,8 @@ def main(argv=None):
             out = find_duplicate(json.load(open(a.record)), json.load(open(a.candidates)), _now(a.now))
         elif a.cmd == "values":
             out = ticket_values(json.load(open(a.record)), a.category, a.thread_id, a.message_id, open(a.ack).read().strip(),
-                                a.assignee_user_id, requester_name=a.requester_name)
+                                a.assignee_user_id, requester_name=a.requester_name,
+                                description=open(a.description_file).read() if a.description_file else "")
         elif a.cmd == "ticket-line":
             out = ticket_line(json.load(open(a.record)), a.ticket_id, _now(a.now), **({"acked": a.acked} if a.acked else {}))
         elif a.cmd == "log-compact":

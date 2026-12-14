@@ -19,10 +19,9 @@ Anything not in CATALOG is Tier 3: nothing is done and the reply says a person d
 import argparse, datetime as dt, json, os, re, sys
 
 import support_intake as si
-from support_tickets import SUPPORT_BOARD_ID, COLS
+from support_tickets import SUPPORT_BOARD_ID, COLS, STATUS_LABELS, status_label
 
 LEADS = ("Owen Bradley", "Shana Bonalos")        # support lead and backup (named 2026-12-10)
-TICKET_STATUSES = ("New", "Acknowledged", "With owner", "Waiting on client", "Resolved", "Closed")
 MAX_NOTE = 2000
 
 # kind: (tier, who may use it, required arguments, board columns it may write)
@@ -35,9 +34,9 @@ CATALOG = {
     "summary": (1, "staff", ("period",), ()),
     "draft_reply": (1, "staff", ("ticket_id",), ()),
     "log_ticket": (2, "staff", ("client", "text"), tuple(COLS[k] for k in (
-        "requestor_name", "requestor_email", "accounts", "ticket_status", "source", "category", "thread", "message_id",
+        "requestor_name", "requestor_email", "accounts", "status", "description", "source", "category", "thread", "message_id",
         "confirmation", "ack_due", "update_due", "assignee", "priority"))),
-    "set_status": (2, "account_team", ("ticket_id", "status"), (COLS["ticket_status"],)),
+    "set_status": (2, "account_team", ("ticket_id", "status"), (COLS["status"],)),
     "add_note": (2, "account_team", ("ticket_id", "text"), ()),
     "assign_ticket": (2, "account_team", ("ticket_id", "assignee"), (COLS["assignee"],)),
     "link_tickets": (2, "account_team", ("ticket_id", "other_ticket_id"), (COLS["linked"],)),
@@ -86,8 +85,16 @@ def authorize(kind, sender, args, registry, staff_map):
     needs = [k for k in required if k not in args]
     if needs:
         return {"allowed": False, "tier": tier, "reason": "missing: " + ", ".join(needs), "writes": [], "needs": needs}
-    if kind == "set_status" and args["status"] not in TICKET_STATUSES:
-        return {"allowed": False, "tier": tier, "reason": "status must be one of: " + ", ".join(TICKET_STATUSES), "writes": [], "needs": []}
+    if kind == "set_status":
+        label = status_label(args["status"])
+        if not label:
+            return {"allowed": False, "tier": tier, "reason": "status must be one of: " + ", ".join(STATUS_LABELS) +
+                    " (the board has no Waiting on client status)", "writes": [], "needs": []}
+        if label == "Done":
+            # The board emails the client when an item reaches Done and moves it to Completed, so this is client-facing: Tier 3.
+            return {"allowed": False, "tier": 3, "reason": "Done sends the client the board's Resolved email: a person sets it on the board",
+                    "writes": [], "needs": []}
+        args["status"] = label
     if kind in ("add_note", "log_ticket") and len(args.get("text", "")) > MAX_NOTE:
         return {"allowed": False, "tier": tier, "reason": "text longer than %d characters" % MAX_NOTE, "writes": [], "needs": []}
     client, why = (None, "")
@@ -102,8 +109,11 @@ def authorize(kind, sender, args, registry, staff_map):
         if name not in allowed_names:
             return {"allowed": False, "tier": tier, "reason": "only the people named on that client's Accounts row, Owen Bradley or "
                     "Shana Bonalos may do this", "writes": [], "needs": []}
-    return {"allowed": True, "tier": tier, "reason": "ok (%s)" % who, "writes": list(writes), "needs": [],
-            "board_id": SUPPORT_BOARD_ID if tier == 2 else None, "staff": name}
+    out = {"allowed": True, "tier": tier, "reason": "ok (%s)" % who, "writes": list(writes), "needs": [],
+           "board_id": SUPPORT_BOARD_ID if tier == 2 else None, "staff": name}
+    if kind == "set_status":
+        out["status_label"] = args["status"]          # the board's own Status label to write
+    return out
 
 
 def client_info(registry, name, sla_cfg=None):
