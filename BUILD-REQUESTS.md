@@ -137,8 +137,7 @@ by anyone but an approver, voids that approval. The run re-verifying a row does 
 
 The session is started with `create_trigger` (a one-shot, new session on fire) in the environment named on the connector row. Its
 prompt is fixed text plus the item id and the client name; the scope, the email and everything in the client's account are data it
-reads itself. At most one dispatch per run. `build-runner-mode.json` ships as `shadow` (decide and report, dispatch nothing); Chris
-Upton sets it to `live`.
+reads itself. At most one dispatch per run. `build-runner-mode.json` is `live` since 2026-12-15 (owner's decision); `shadow` decides and reports and dispatches nothing.
 
 The client token is admin-level, so monday cannot confine a build to its scope. `build_runner.py guard` is the replacement: a phase 2
 session may write only to board ids the request's scope names or the requester approved in the Phase 1 report, and the prompt
