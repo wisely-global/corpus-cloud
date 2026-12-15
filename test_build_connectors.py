@@ -33,7 +33,6 @@ class Check(unittest.TestCase):
             "wrong verified identity": dict(CONN, verified_identity="someone@else.example"),
             "wrong verified account": dict(CONN, verified_account="othercorp"),
             "no environment": dict(CONN, environment=""),
-            "no scope": dict(CONN, scope=""),
             "no basis": dict(CONN, basis=""),
             "no account": dict(CONN, account=""),
             "no expected identity": dict(CONN, expected_identity=""),
@@ -79,6 +78,9 @@ class Verify(unittest.TestCase):
             r = bc.verify_identity(who, ROW, NOW)
             self.assertFalse(r["ok"], label)
             self.assertEqual(r["writes"], {}, label)
+
+    def test_scope_is_optional_on_a_connector(self):
+        self.assertTrue(bc.check_connector(dict(CONN, scope=""), ITEM, NOW)["ok"])
 
     def test_admin_is_accepted_but_noted(self):
         who = json.loads(json.dumps(ME)); who["data"]["me"]["is_admin"] = True
