@@ -80,8 +80,15 @@ class Verify(unittest.TestCase):
             self.assertFalse(r["ok"], label)
             self.assertEqual(r["writes"], {}, label)
 
-    def test_admin_guest_and_view_only_are_refused(self):
-        for flag in ("is_admin", "is_guest", "is_view_only"):
+    def test_admin_is_accepted_but_noted(self):
+        who = json.loads(json.dumps(ME)); who["data"]["me"]["is_admin"] = True
+        r = bc.verify_identity(who, ROW, NOW)
+        self.assertTrue(r["ok"])
+        self.assertTrue(r["notes"] and "admin" in r["notes"][0])
+        self.assertEqual(bc.verify_identity(ME, ROW, NOW)["notes"], [])
+
+    def test_guest_and_view_only_are_refused(self):
+        for flag in ("is_guest", "is_view_only"):
             who = json.loads(json.dumps(ME)); who["data"]["me"][flag] = True
             self.assertFalse(bc.verify_identity(who, ROW, NOW)["ok"], flag)
 
