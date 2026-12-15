@@ -29,6 +29,7 @@ class Decide(unittest.TestCase):
     def test_approved_by_an_approver_dispatches_phase1_in_the_connector_environment(self):
         r = self.d(item("Approved"), [ev("Approved")])
         self.assertEqual((r["action"], r["environment"]), ("phase1", "soh-build"))
+        self.assertEqual((r["approver"], r["lock"]["approved_by"]["value"]), ("Chris Upton", "Chris Upton"))
 
     def test_approved_by_the_requester_is_flagged_not_run(self):
         r = self.d(item("Approved"), [ev("Approved", "1", "Kane Yee")])
@@ -84,6 +85,12 @@ class Guard(unittest.TestCase):
 
     def test_short_numbers_are_not_board_ids(self):
         self.assertEqual(rn.boards_named("about 70 items, 14000 total, board 765035648"), ["765035648"])
+
+    def test_only_numbers_written_as_boards_count(self):
+        s = "from archive board 765035648 onto boards 111111111, 222222222 and 333333333 in workspace 'Sandbox' (17883630), item 2937132523, board id: 444444444"
+        self.assertEqual(rn.boards_named(s), ["111111111", "222222222", "333333333", "444444444", "765035648"])
+        self.assertFalse(rn.guard(s, 17883630)["ok"])
+        self.assertFalse(rn.guard(s, 2937132523)["ok"])
 
 
 class Prompt(unittest.TestCase):
