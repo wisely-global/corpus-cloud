@@ -166,3 +166,7 @@ log under the service account are what would show a breach.
 - The scheduled runner task itself: the prompt and rules exist, the task is not created, and the first live run needs a throwaway request.
 - Stale detection for a dispatched session that never finished.
 - The directory record for cloud-held connectors in the Wisely MCP connector skill.
+
+## Client build sessions skip container-setup
+
+A `Build: ENVIRONMENT` routine runs in an environment limited to the client's API host, so `container-setup.sh` (rclone download, Drive keys) fails there and must not be run. The session finds the repo with `cc-env.sh`, uses `build_requests.py`, `build_runner.py` and `build_connectors.py` (no install), and does Drive, Docs, Gmail and Slack work through the Wisely connectors. The corpus entry is filed as a pending sync through the connector, which the hourly scanner applies. `CLAUDE.md` carries the same exception.
