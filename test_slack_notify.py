@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for slack_notify.py against a local fake Slack. Run: python3 test_slack_notify.py"""
-import json, os, subprocess, sys, threading, unittest
+import json, os, subprocess, sys, tempfile, threading, unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -34,11 +34,33 @@ class T(unittest.TestCase):
     def tearDownClass(cls):
         cls.srv.shutdown()
 
-    def run_cli(self, *args, mode="ok", stdin=None):
+    def mode_file(self, content):
+        d = tempfile.mkdtemp(); path = os.path.join(d, "slack-mode.json")
+        if content is not None:
+            with open(path, "w") as f:
+                f.write(content)
+        return path
+
+    def run_raw(self, *args, mode="ok", stdin=None, post="true"):
         H.mode = mode; SEEN.clear()
-        env = dict(os.environ, SLACK_API_BASE="http://127.0.0.1:%d" % self.port)
-        p = subprocess.run([sys.executable, os.path.join(HERE, "slack_notify.py")] + list(args), capture_output=True, text=True, env=env, input=stdin)
+        mf = self.mode_file('{"post": %s}' % post if post is not None else None)
+        env = dict(os.environ, SLACK_API_BASE="http://127.0.0.1:%d" % self.port, SLACK_MODE_FILE=mf)
+        return subprocess.run([sys.executable, os.path.join(HERE, "slack_notify.py")] + list(args), capture_output=True, text=True, env=env, input=stdin)
+
+    def run_cli(self, *args, mode="ok", stdin=None):
+        p = self.run_raw(*args, mode=mode, stdin=stdin)
         return p.returncode, json.loads(p.stdout)
+
+    def test_muted_posts_nothing_and_exits_0(self):
+        for post in ("false", '"yes"', "null", None):
+            p = self.run_raw("--text", "hello", post=post)
+            self.assertEqual(p.returncode, 0); self.assertEqual(json.loads(p.stdout), {"ok": True, "muted": True}); self.assertEqual(SEEN, [])
+        self.assertEqual(self.run_raw("--muted", post="false").stdout.strip(), "yes")
+        self.assertEqual(self.run_raw("--muted", post=None).stdout.strip(), "yes")
+        self.assertEqual(self.run_raw("--muted", post="true").stdout.strip(), "no")
+
+    def test_repo_file_is_muted_now(self):
+        self.assertFalse(json.load(open(os.path.join(HERE, "slack-mode.json")))["post"])
 
     def test_post_sends_channel_and_text_and_no_token(self):
         rc, out = self.run_cli("--text", "hello")

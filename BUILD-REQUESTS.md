@@ -170,3 +170,7 @@ log under the service account are what would show a breach.
 ## Client build sessions skip container-setup
 
 A `Build: ENVIRONMENT` routine runs in an environment limited to the client's API host, so `container-setup.sh` (rclone download, Drive keys) fails there and must not be run. The session finds the repo with `cc-env.sh`, uses `build_requests.py`, `build_runner.py` and `build_connectors.py` (no install), and does Drive, Docs, Gmail and Slack work through the Wisely connectors. The corpus entry is filed as a pending sync through the connector, which the hourly scanner applies. `CLAUDE.md` carries the same exception.
+
+## Muting the Slack channel
+
+`slack-mode.json` with `"post": false` mutes every post to the wisley-agent channel: `slack_notify.py` posts nothing and exits 0, and each job prompt tells its run to check `slack_notify.py --muted` before any post, by script or connector. Muted runs still do everything else (error emails, tickets, the final reply). Set `"post": true` to turn it back on. Muted since 2026-12-15 while the first build is worked through.
