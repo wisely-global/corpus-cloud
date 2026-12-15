@@ -1,0 +1,5 @@
+{
+ "_note": "Read by job-prompt-build-runner.md step 5. enabled: true lets the scheduled runner hand a READY item to the Build dispatcher routine by its API trigger (POST https://api.anthropic.com/v1/claude_code/routines/ROUTINE_ID/fire). The routine token is a Network secret on api.anthropic.com in the runner's environment, never in this repo. Anything but true means the runner only posts READY items to Slack for a person to dispatch.",
+ "routine_id": "trig_01MVpERBRQ6e9HRrwn7ENeXE",
+ "enabled": false
+}
