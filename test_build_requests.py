@@ -158,6 +158,75 @@ class Mapping(unittest.TestCase):
         self.assertIn("approval does not hold", r["reason"])
 
 
+BOARDS = "18443163839,18443163843,18443163842"
+SVC = "122676287"
+P1 = dict(FULL, stage="Phase 1 ready", **{C["phase1"]: "https://docs/x", C["proposed_boards"]: BOARDS})
+APPROVED_P1 = APPROVED_BY_OWEN
+
+
+def am(item=None, act=None, sender="Kane Yee", thread="1a277124344891db", msg="m-reply-1", conn="default"):
+    return br.approve_mapping(item or P1, act or APPROVED_P1, sender, thread, msg, CONN if conn == "default" else conn, (), NOW)
+
+
+class ApproveMapping(unittest.TestCase):
+    def test_the_requesters_reply_on_the_thread_counts_and_writes_what_it_should(self):
+        r = am()
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["boards"], ["18443163839", "18443163842", "18443163843"])
+        self.assertEqual(r["writes"][C["mapping_msg"]], "m-reply-1")
+        self.assertEqual(r["writes"][C["stage"]], {"label": "Mapping approved"})
+        self.assertEqual(set(r["writes"][C["approved_boards"]].split(",")), set(BOARDS.split(",")))
+
+    def test_only_the_requester_on_the_original_thread_at_phase_1_ready(self):
+        for label, r in (("sender", am(sender="Chris Upton")), ("thread", am(thread="someotherthread")),
+                         ("stage", am(item=dict(P1, stage="Approved"))), ("no msg", am(msg=""))):
+            self.assertFalse(r["ok"], label)
+            self.assertEqual(r["writes"], {}, label)
+
+    def test_nothing_to_approve_without_proposed_boards_or_a_report(self):
+        self.assertFalse(am(item=dict(P1, **{C["proposed_boards"]: ""}))["ok"])
+        self.assertFalse(am(item=dict(P1, **{C["phase1"]: ""}))["ok"])
+        self.assertFalse(am(item=dict(P1, **{C["proposed_boards"]: "Set A"}))["ok"])
+
+    def test_a_voided_viability_approval_blocks_it(self):
+        self.assertFalse(am(act=[ev(C["stage"], "Approved", "1", "Kane Yee", "2026-12-15T02:00:00Z")])["ok"])
+        self.assertFalse(am(conn=dict(CONN, status="Expired"))["ok"])
+
+    def test_name_match_ignores_case_and_punctuation_only(self):
+        self.assertTrue(am(sender="kane  yee")["ok"])
+        self.assertFalse(am(sender="Kane Yeo")["ok"])
+
+
+class MappingByEmail(unittest.TestCase):
+    ITEM = dict(P1, stage="Mapping approved", **{C["approved_boards"]: BOARDS, C["mapping_msg"]: "m-reply-1"})
+    ACT = APPROVED_BY_OWEN + [ev(C["stage"], "Mapping approved", SVC, "Wisely AI", "2026-12-15T05:00:00Z")]
+
+    def test_the_inbox_runs_write_counts_with_its_proof(self):
+        self.assertTrue(mapping(self.ITEM, self.ACT)["ok"])
+
+    def test_without_the_proof_it_does_not(self):
+        for k in ("approved_boards", "mapping_msg"):
+            r = mapping(dict(self.ITEM, **{C[k]: ""}), self.ACT)
+            self.assertFalse(r["ok"], k)
+            self.assertTrue(r["flag"], k)
+        r = mapping(dict(self.ITEM, **{C["approved_boards"]: "999999999"}), self.ACT)
+        self.assertFalse(r["ok"])
+
+    def test_someone_editing_the_boards_or_the_proof_voids_it(self):
+        for col in ("approved_boards", "mapping_msg", "proposed_boards"):
+            act = self.ACT + [ev(C[col], None, "7", "Someone Else", "2026-12-15T06:00:00Z")]
+            self.assertFalse(mapping(self.ITEM, act)["ok"], col)
+
+    def test_rewriting_the_proposal_after_approval_voids_it_even_by_the_service(self):
+        act = self.ACT + [ev(C["proposed_boards"], None, SVC, "Wisely AI", "2026-12-15T06:00:00Z")]
+        self.assertFalse(mapping(self.ITEM, act)["ok"])
+        before = [ev(C["proposed_boards"], None, SVC, "Wisely AI", "2026-12-15T04:00:00Z")] + self.ACT
+        self.assertTrue(mapping(self.ITEM, before)["ok"])
+
+    def test_the_service_account_setting_the_stage_alone_is_not_enough(self):
+        self.assertFalse(mapping(dict(P1, stage="Mapping approved"), self.ACT)["ok"])
+
+
 class Complete(unittest.TestCase):
     DONE = dict(FULL, stage="Building", **{C["phase1"]: "https://x/p1", C["corpus"]: "https://x/corpus", C["session"]: "https://claude.ai/code/s",
                                            C["approved_by"]: "Owen Bradley"})
@@ -205,6 +274,15 @@ class Notifications(unittest.TestCase):
             t = br.notification(kind, self.CTX).lower()
             for w in ("within", "by tomorrow", "shortly", "asap", "hours"):
                 self.assertNotIn(w, t, (kind, w))
+
+    def test_phase1_ready_links_the_report_and_asks_for_a_reply_not_a_board_change(self):
+        t = br.notification("phase1_ready", {"requester": "Kane Yee", "client": "SOH", "report_url": "https://docs/x",
+                                             "boards": ["1", "2"]})
+        self.assertIn("https://docs/x", t)
+        self.assertIn("reply to this email", t)
+        self.assertNotIn("set the stage", t)
+        t = br.notification("mapping_approved", {"requester": "Kane Yee", "client": "SOH"})
+        self.assertIn("recorded", t)
 
     def test_declined_carries_the_reason_when_given(self):
         self.assertIn("Reason given: too broad", br.notification("declined", dict(self.CTX, reason="too broad")))

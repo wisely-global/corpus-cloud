@@ -43,7 +43,7 @@ def mode(path=MODE_FILE):
 def decide(item, activity, connector=None, connector_activity=(), now=None, staff_emails=()):
     """One item, one decision. Nothing here writes: the run applies `lock` and dispatches only in live mode."""
     stage = (item or {}).get("stage") or ""
-    out = {"action": "none", "reason": "", "environment": "", "lock": None, "approver": ""}
+    out = {"action": "none", "reason": "", "environment": "", "lock": None, "approver": "", "approved_boards": []}
     env = bc._s((connector or {}).get("environment"))
     if stage == "Approved":
         a = br.check_approval(item, activity, connector, connector_activity, now, staff_emails)
@@ -63,9 +63,12 @@ def decide(item, activity, connector=None, connector_activity=(), now=None, staf
             return dict(out, action="flag" if m["flag"] else "none", reason=m["reason"])
         if not _item_text(item, "phase1"):
             return dict(out, action="flag", reason="Mapping approved but there is no Phase 1 report on the item")
+        boards = sorted(set(br._ids(_item_text(item, "approved_boards"))))
+        if not boards:
+            return dict(out, action="flag", reason="Mapping approved but no Approved boards are recorded: phase 2 has nowhere it may write")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,%d}" % (MAX_ENV - 1), env):
             return dict(out, action="flag", reason="the connector row's environment name is empty or not a plain name")
-        return dict(out, action="phase2", environment=env, reason=m["reason"],
+        return dict(out, action="phase2", environment=env, reason=m["reason"], approved_boards=boards,
                     lock={"column": br.COLS["stage"], "label": "Building"})
     if stage in ("Phase 1 ready",):
         return dict(out, reason="waiting for the requester to approve the mapping")
@@ -112,15 +115,18 @@ PHASE = {
         "produce a report: resolved board ids and names, the columns and label lists the work will use, a proposed field mapping as a "
         "table, counts of what would be created, which rows would be skipped as duplicates (by source id), and every automation on "
         "the target boards that would notify someone or fire on the new items (flag these first). Save the report as a Google Doc in "
-        "the client's folder in the Consulting | Client shared drive, set the item's Phase 1 report link, set the stage to "
-        "'Phase 1 ready', and send the requester the phase1_ready notice with `python3 build_requests.py notify phase1_ready --ctx FILE` "
-        "from ai@ (to the requester only). Stop there."
+        "the client's folder in the Consulting | Client shared drive and set the item's Phase 1 report link. End the report with one "
+        "line, 'Phase 2 write targets: ID, ID, ID', naming only boards you read inside the workspace the scope names; write those ids "
+        "(comma separated) to the item's Proposed boards column. Then set the stage to 'Phase 1 ready' and send the requester the "
+        "phase1_ready notice with `python3 build_requests.py notify phase1_ready --ctx FILE` (ctx: requester, client, report_url, boards) "
+        "as a reply on the request's Gmail thread, from ai@, to the requester only. The requester approves by replying to that email: "
+        "never ask them to use the board. Stop there."
     ),
     "phase2": (
         "PHASE 2, build. First run `python3 build_requests.py check-mapping` against the item, its activity log and the connector row and "
         "stop if it is not ok. Re-read the labels the mapping depends on and stop if they changed since the Phase 1 report. Before "
-        "every write to a board run `python3 build_runner.py guard --scope FILE --board ID --allow IDS` (IDS are the boards the "
-        "requester approved in the Phase 1 report) and write nothing if it exits non-zero. Make additive, reversible changes only, skip "
+        "every write to a board run `python3 build_runner.py guard --scope FILE --board ID --allow IDS` (IDS are the item's Approved "
+        "boards: {approved_boards}) and write nothing if it exits non-zero. Make additive, reversible changes only, skip "
         "anything already present (check by source id so a re-run is safe), then read every written item back and compare it with "
         "the source. Write a corpus entry for the client with the client-corpus sync (what was built, requester, approver, connector, "
         "dates, links), set the Corpus entry link, run `python3 build_requests.py check-complete` and set the stage to 'Complete' only "
@@ -141,7 +147,13 @@ def prompt(phase, ctx):
         raise ValueError("item_id must be a number")
     client = re.sub(r"[^\w .&'-]", "", br._text(ctx["client"]))[:80] or "client"
     stage = "Approved" if phase == "phase1" else "Building"
-    return COMMON.format(item_id=item_id, client=client, stage=stage) + " " + PHASE[phase]
+    text = PHASE[phase]
+    if phase == "phase2":
+        boards = br._ids(br._text(ctx.get("approved_boards")))
+        if not boards:
+            raise ValueError("missing: approved_boards")
+        text = text.replace("{approved_boards}", ", ".join(sorted(set(boards))))
+    return COMMON.format(item_id=item_id, client=client, stage=stage) + " " + text
 
 
 def _load(p):

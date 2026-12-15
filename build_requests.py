@@ -8,6 +8,8 @@ board, and everything after that is a rule in this file so the agent never decid
   build_requests.py check-approval --item FILE --activity FILE --connector FILE [--connector-activity FILE --staff-map FILE --now ISO]
         {"ok": bool, "stage": str, "approver": str, "reason": str, "flag": bool}
   build_requests.py check-mapping --item FILE --activity FILE
+  build_requests.py approve-mapping --item FILE --activity FILE --connector FILE --sender-name NAME --thread-id ID --message-id ID
+        {"ok", "reason", "boards", "writes"}: the requester's email reply may count as Mapping approved; writes is the column values JSON
   build_requests.py check-complete --item FILE  {"ok": bool, "missing": [..]}
   build_requests.py notify KIND --ctx FILE      the notification text for KIND on stdout
   build_requests.py approvers                   the three approver addresses (JSON list)
@@ -32,11 +34,13 @@ COLS = {
     "thread": "link_mma2pgfz", "message_id": "text_mma2dqzt", "scope": "long_text_mma2sb7g",
     "connector": "text_mma2jr00", "basis": "long_text_mma2b8qm", "approved_by": "text_mma2sqnc",
     "phase1": "link_mma2ys03", "corpus": "link_mma261fk", "session": "link_mma2azmg",
+    "proposed_boards": "text_mma2mdey", "approved_boards": "text_mma2a8zz", "mapping_msg": "text_mma2w63p",
     "connector_row": "board_relation_mma22twd",   # the row on Build Connectors; `connector` and `basis` above are now only notes
 }
 STAGES = ("Awaiting viability", "Approved", "Phase 1 ready", "Mapping approved", "Building", "Complete", "Declined")
 
 # The three people who may approve viability (named 2026-12-15). monday user ids, from the board owners.
+SERVICE_USER_ID = "122676287"   # Wisely AI: the inbox run writes the mapping approval on the requester's behalf (see approve_mapping)
 APPROVERS = {"105381057": "Chris Upton", "52382553": "Chris Bjorklund", "61134329": "Owen Bradley"}
 
 # Where the approval request goes. One email to all three, from ai@, no cc or bcc.
@@ -151,8 +155,67 @@ def check_mapping(item, activity, connector=None, connector_activity=(), now=Non
     who = (ev.get("user_name") or "").strip().lower()
     if str(ev.get("user_id", "")) in APPROVERS or (who and who == _text(item.get("requester")).lower()):
         out.update(ok=True, reason="mapping approved by %s" % ev.get("user_name"))
+    elif str(ev.get("user_id", "")) == SERVICE_USER_ID:
+        # The requester approved by email and the inbox run wrote it. That counts only with the proof it leaves: the approving
+        # message's id, and Approved boards equal to the Proposed boards the requester saw. Nobody else may have touched those
+        # columns, and the proposal may not have been rewritten after the approval.
+        g = lambda k: _text(item.get(COLS[k]) if COLS[k] in item else item.get(k))
+        approved, proposed = set(_ids(g("approved_boards"))), set(_ids(g("proposed_boards")))
+        if not g("mapping_msg") or not approved or approved != proposed:
+            out.update(reason="the inbox run set Mapping approved without the approval message and the approved boards", flag=True)
+            return out
+        watch = [COLS[k] for k in ("proposed_boards", "approved_boards", "mapping_msg")]
+        for e in activity:
+            if e.get("column_id") in watch and str(e.get("user_id", "")) not in APPROVERS and (
+                    str(e.get("user_id", "")) != SERVICE_USER_ID or (e.get("at", "") > ev.get("at", "") and e.get("column_id") == COLS["proposed_boards"])):
+                out.update(reason="%s was changed by %s around the mapping approval: it needs approving again" %
+                           (e["column_id"], e.get("user_name") or e.get("user_id")), flag=True)
+                return out
+        out.update(ok=True, reason="mapping approved by %s by email" % (_text(item.get("requester")) or "the requester"))
     else:
         out.update(reason="set by %s, who is neither the requester nor an approver" % (ev.get("user_name") or ev.get("user_id")), flag=True)
+    return out
+
+
+def _ids(text):
+    return re.findall(r"(?<!\d)\d{6,13}(?!\d)", _text(text))
+
+
+def _norm_name(n):
+    return " ".join(re.sub(r"[^a-z ]", " ", (n or "").lower()).split())
+
+
+def approve_mapping(item, activity, sender_name, thread_id, message_id, connector=None, connector_activity=(), now=None, staff_emails=()):
+    """The requester replied to the build thread saying the plan is approved. The inbox run has already checked the sender is
+    verified staff and decided the reply is an unconditional yes; this decides whether it may count, and says what to write."""
+    out = {"ok": False, "reason": "", "writes": {}, "boards": []}
+    g = lambda k: _text(item.get(COLS[k]) if COLS[k] in item else item.get(k))
+    if (item.get("stage") or "") != "Phase 1 ready":
+        out["reason"] = "stage is %s: there is no Phase 1 report waiting for approval" % (item.get("stage") or "empty")
+        return out
+    if not _norm_name(sender_name) or _norm_name(sender_name) != _norm_name(item.get("requester")):
+        out["reason"] = "the reply is from %s, not the requester (%s)" % (sender_name or "an unknown sender", _text(item.get("requester")))
+        return out
+    if not _text(thread_id) or _text(thread_id) != g("message_id"):
+        out["reason"] = "the reply is not on the thread this request came from"
+        return out
+    if not _text(message_id):
+        out["reason"] = "no message id for the approving reply"
+        return out
+    boards = sorted(set(_ids(g("proposed_boards"))))
+    if not boards:
+        out["reason"] = "the item has no Proposed boards: the Phase 1 report did not name where phase 2 would write"
+        return out
+    if not g("phase1"):
+        out["reason"] = "there is no Phase 1 report on the item"
+        return out
+    base = check_approval(dict(item, stage="Approved"), activity, connector, connector_activity, now, staff_emails)
+    if not base["ok"]:
+        out["reason"] = "the viability approval does not hold: " + base["reason"]
+        return out
+    out.update(ok=True, reason="approved by %s by email" % sender_name, boards=boards,
+               writes={COLS["approved_boards"]: ",".join(boards), COLS["mapping_msg"]: _text(message_id),
+                       COLS["stage"]: {"label": "Mapping approved"}})
     return out
 
 
@@ -169,7 +232,7 @@ def _first(name):
 
 
 def notification(kind, ctx):
-    """Plain-text email to the requester. Kinds: received, approver_request (to the three approvers), approved, declined, phase1_ready, complete.
+    """Plain-text email to the requester. Kinds: received, approver_request (to the three approvers), approved, declined, phase1_ready, mapping_approved, complete.
     No promises about time, no client contact, no em dashes. Sent from ai@ to the verified requester only."""
     first, url, client = _first(ctx.get("requester")), ctx.get("item_url") or BOARD_URL, ctx.get("client") or "the client"
     if kind == "received":
@@ -214,9 +277,17 @@ def notification(kind, ctx):
             body += ["", "Reason given: %s" % ctx["reason"]]
         body += ["", "Nothing was built or changed. If the scope changes, send a new request."]
     elif kind == "phase1_ready":
-        body = ["Hi %s," % first, "", "The phase 1 report for %s is ready: %s" % (client, url), "",
-                "Please check the tables and the mapping. If they are right, set the stage to Mapping approved on the board. "
-                "Nothing is written to the client's account until you do."]
+        report = ctx.get("report_url") or url
+        body = ["Hi %s," % first, "", "The phase 1 report for %s is ready: %s" % (client, report), "",
+                "Please read the plan and the mapping. Nothing has been written to the client's account."]
+        if ctx.get("boards"):
+            body += ["", "If you approve, phase 2 will write only to these boards: %s." % ", ".join(ctx["boards"])]
+        body += ["", "To approve, reply to this email and say so, in your own words. If you want anything changed (different boards, "
+                 "a different mapping, a condition), say what, and a person will pick it up. A reply that changes or questions "
+                 "the plan is not counted as approval."]
+    elif kind == "mapping_approved":
+        body = ["Hi %s," % first, "", "Thanks, your approval for the %s build is recorded." % client, "",
+                "Phase 2 will write only to the boards named in the report. I will tell you when it is complete."]
     elif kind == "complete":
         body = ["Hi %s," % first, "", "The build for %s is complete: %s" % (client, url), "",
                 "The result has been read back and recorded in the client's corpus. The item holds the report, the corpus entry "
@@ -242,7 +313,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("approvers")
-    for name in ("values", "check-approval", "check-mapping", "check-complete", "notify"):
+    for name in ("values", "check-approval", "check-mapping", "approve-mapping", "check-complete", "notify"):
         p = sub.add_parser(name)
         if name == "values":
             p.add_argument("--record", required=True)
@@ -256,6 +327,8 @@ def main(argv=None):
                 p.add_argument("--connector", help="the connector row, logical keys (build_connectors.from_board)")
                 p.add_argument("--connector-activity", help="activity-log events on the connector row")
                 p.add_argument("--staff-map"); p.add_argument("--now")
+            if name == "approve-mapping":
+                p.add_argument("--sender-name", required=True); p.add_argument("--thread-id", required=True); p.add_argument("--message-id", required=True)
     a = ap.parse_args(argv)
     try:
         if a.cmd == "values":
@@ -267,6 +340,9 @@ def main(argv=None):
             print(json.dumps(check_approval(_load(a.item), _load(a.activity), *_conn_args(a))))
         elif a.cmd == "check-mapping":
             print(json.dumps(check_mapping(_load(a.item), _load(a.activity), *_conn_args(a))))
+        elif a.cmd == "approve-mapping":
+            r = approve_mapping(_load(a.item), _load(a.activity), a.sender_name, a.thread_id, a.message_id, *_conn_args(a))
+            print(json.dumps(dict(r, writes=json.dumps(r["writes"]))))
         elif a.cmd == "check-complete":
             print(json.dumps(check_complete(_load(a.item))))
         else:

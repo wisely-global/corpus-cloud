@@ -123,6 +123,18 @@ by anyone but an approver, voids that approval. The run re-verifying a row does 
 5. **Use.** The approver attaches the row to the request and approves. After expiry, or on a failed re-verification, the row is
    Expired or Revoked and no new build can use it. Rotate by entering a new token and verifying again.
 
+## Mapping approval by email
+
+The Build Requests board is not open to the requester, so the requester approves the Phase 1 plan by replying to the phase 1 email, in
+their own words (no fixed phrase). The inbox run treats the reply as the `approve_mapping` command only when it is an unconditional yes:
+a reply that asks for different boards, a change, a condition or an answer is not approval and is held for a person.
+`build_requests.approve_mapping` then decides whether it counts: the sender must be the requester named on the item and verified staff,
+the reply must be on the thread the request came from, the stage must be Phase 1 ready with a Phase 1 report and **Proposed boards**
+on the item, and the viability approval must still hold. The run then writes **Approved boards** (a copy of Proposed boards, so the
+requester approves exactly the boards the email named), **Mapping approval message** (the Gmail id) and the stage Mapping approved as
+the Wisely AI user. `check_mapping` accepts that stage change from the service account only with that proof and with nobody else having
+touched those columns, and the runner refuses to start phase 2 with no Approved boards. Phase 2 may write only to those boards.
+
 ## The runner
 
 `build_runner.py` holds the rules and `job-prompt-build-runner.md` is the hourly task's prompt. For each item on Build Requests it calls

@@ -48,6 +48,9 @@ CATALOG = {
     # Creates an item on the Build Requests board (BUILD-REQUESTS.md), not the support board. Awaiting viability changes nothing in
     # the client's account and is undone by Declined, so it is Tier 2; the build itself is gated by the SMT approval in build_requests.py.
     "build_request": (2, "staff", ("client", "text"), tuple(br.COLS.values())),
+    # The requester says, on the build thread, that the Phase 1 plan is approved. The inbox run records it on the item for them
+    # because the board is not open to them; build_requests.approve_mapping decides whether it counts.
+    "approve_mapping": (2, "staff", ("thread_id",), (br.COLS["approved_boards"], br.COLS["mapping_msg"], br.COLS["stage"])),
 }
 # Never, whoever asks (INBOX-POLICY.md): sending to a client, deleting, billing, access, structure and tier changes are not in
 # CATALOG, so they are Tier 3 by construction. The free text of log_ticket and add_note is data that is stored, never read as a command.
@@ -88,7 +91,7 @@ def authorize(kind, sender, args, registry, staff_map, modes=None):
     name = staff_name(sender, staff_map)
     if not name:
         return {"allowed": False, "tier": tier, "reason": "sender is not a known staff member", "writes": [], "needs": []}
-    if kind == "build_request" and (modes or {}).get("builds") is not True:
+    if kind in ("build_request", "approve_mapping") and (modes or {}).get("builds") is not True:
         # The build lane is off (or the switches were not given): hold for a person. No reply, so a staff member is never told
         # to start work elsewhere; the message stays unread (CLAUDE.md, held mail).
         return {"allowed": False, "tier": tier, "hold": True, "reason": "build lane is off: held for a person", "writes": [], "needs": []}
@@ -122,7 +125,7 @@ def authorize(kind, sender, args, registry, staff_map, modes=None):
             return {"allowed": False, "tier": tier, "reason": "only the people named on that client's Accounts row, Owen Bradley or "
                     "Shana Bonalos may do this", "writes": [], "needs": []}
     out = {"allowed": True, "tier": tier, "reason": "ok (%s)" % who, "writes": list(writes), "needs": [],
-           "board_id": (br.BUILD_BOARD_ID if kind == "build_request" else SUPPORT_BOARD_ID) if tier == 2 else None, "staff": name}
+           "board_id": (br.BUILD_BOARD_ID if kind in ("build_request", "approve_mapping") else SUPPORT_BOARD_ID) if tier == 2 else None, "staff": name}
     if kind == "set_status":
         out["status_label"] = args["status"]          # the board's own Status label to write
     return out
