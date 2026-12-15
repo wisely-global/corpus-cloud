@@ -46,7 +46,9 @@ requester on creation, starts SLA reminders and moves items on Done, none of whi
 
 ## Notifications
 
-`build_requests.py notify KIND`: `received`, `approved`, `declined`, `phase1_ready`, `complete`. Plain text, from ai@, to the verified
+`build_requests.py notify KIND`: `received`, `approver_request`, `approved`, `declined`, `phase1_ready`, `complete`. `approver_request` is the one email to
+Chris Upton, Chris Bjorklund and Owen Bradley (`build_requests.py approvers`) when an item is created: the link, the scope, and the four things an
+approver does (read it, look for an Active connector, attach or set one up, set Approved or Declined). The others go to the requester. Plain text, from ai@, to the verified
 requester only, no promise of time, and never to the client. `received` can withdraw an earlier reply
 (`supersedes_earlier_reply`): the first one sent to Kane Yee did that, because the support inbox had already answered his email
 as an unlisted command.
