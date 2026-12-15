@@ -179,14 +179,11 @@ A `Build: ENVIRONMENT` routine runs in an environment limited to the client's AP
 
 Before a phase 2 session sends the complete notice it makes a separate read-only pass over the written boards (counts against the plan, source-id duplicates, no person or Done values, differences from the request, open points) and sends the findings in the notice's `details` lines. The requester always gets the check and the report, not only the word "complete". Gmail `reply` and `send_message` are allowed in `.claude/settings.json` so a build session can send the notices without a prompt; notices still go only to the verified requester.
 
-## API-trigger dispatch (runner to dispatcher to client routine)
+## Dispatch: a long-lived dispatcher session, poked hourly
 
-A scheduled session has no `list_triggers` or `fire_trigger`, so it cannot start a build. The chain is:
-1. The scheduled **Build runner** decides. For a READY item with `build-dispatch.json` `enabled: true` it makes one `curl` POST to the **Build dispatcher** routine's API trigger, with the text `ITEM <id>`. It records "dispatch requested" on the item first and never fires twice for the same phase within 24 hours (there is no idempotency key).
-2. The **Build dispatcher** (`job-prompt-build-dispatcher.md`) re-reads the board, re-runs `build_runner.py decide`, writes the lock, and fires the client's `Build: ENVIRONMENT` routine with the fixed phase prompt. The text it was sent names the item and nothing else.
-3. The client routine runs the phase in the client's environment.
+A scheduled fresh session has no `list_triggers` or `fire_trigger`, so it cannot start a build, and the platform will not take a network secret for api.anthropic.com, so a routine's API trigger cannot be called from a cloud session either. A session that is created or chatted in does have the tools. So:
+1. One **Build dispatcher session** is kept alive. An hourly scheduled task, "Build dispatcher poke", fires into that session with the fixed line `POKE build dispatcher` (the scheduled task bound to a session, not a fresh one).
+2. On each poke the session follows `job-prompt-build-dispatcher.md`: it pulls the repo, reads the board, re-runs `build_runner.py decide` for every item, and for the first ready phase writes the lock and fires the client's `Build: ENVIRONMENT` routine with the fixed phase prompt. At most one dispatch per poke.
+3. The scheduled Build runner is switched off (its job is covered); its prompt stays as a read-only fallback that posts READY items to Slack.
 
-Setup, once: on the dispatcher routine's page add an API trigger and generate its token (shown once; it is scoped to that routine); add the monday-com, Gmail, Slack and Google Drive connectors and the corpus-cloud repo source. Save the token as a Network secret for host `api.anthropic.com` on the `build-runner` environment (a dedicated environment, so the secret is never sent for the intake or corpus runs; it is limited to api.anthropic.com, skips container-setup, and the Build runner routine is switched to it on its page) (never in chat or in the repo). A network secret is one credential per host, so use ONE token for the dispatcher and let it fan out to every client's routine. Then set `enabled` to `true` in `build-dispatch.json` by PR. Until then the runner only posts READY items for a person to dispatch.
-
-Limits: 30 fires per hour per routine and 100 per hour per account. The feature is in research preview. Not yet confirmed: that a session started by an API fire has `fire_trigger` and `list_triggers` (manual fires did; scheduled ones did not), so the first test fire must check for it.
-
+If the dispatcher session is archived or stops answering, pokes go unanswered and nothing is dispatched: the board shows items sitting at Approved or Mapping approved. Check it from the sessions list. Limits not yet confirmed: that the poke reliably wakes the session after hours idle, and that a session's context stays manageable as pokes accumulate (it auto-compacts).
