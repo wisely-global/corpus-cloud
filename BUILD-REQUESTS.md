@@ -109,7 +109,9 @@ by anyone but an approver, voids that approval. The run re-verifying a row does 
    admin, and the verify step records a note when it is; not a guest or view-only). Not a named person's token. Wisely does not ask the client to approve this; the approver records the basis on the row.
 2. **Add the row** on Build Connectors (`build_connectors.py values`): kind, client account slug, expected identity, environment
    name, expiry, approval basis (scope is optional). It starts **Pending setup**.
-3. **Environment and token.** Someone with environment rights creates the per-client environment (restricted network: the
+3. **Environment, routine and token.** Also create the standing routine `Build: ENVIRONMENT` (poke-only, same environment) and add the
+   Wisely connectors (monday-com, Google Drive, Gmail, Slack) and the corpus-cloud repo source on its page; the runner fires it.
+   Then Someone with environment rights creates the per-client environment (restricted network: the
    service's API host only, plus what the build needs) and enters the token through the credential form as a network secret on the
    service's host. One client per environment. The token is never typed into chat or onto the board.
 4. **Verify.** A session in that environment makes a read-only who-am-I call with the token (`{ me { id name email is_admin
@@ -135,8 +137,9 @@ by anyone but an approver, voids that approval. The run re-verifying a row does 
 | Building, or a dispatch marker present | wait |
 | Anything that fails a check | `flag`, posted to Slack once a day, never acted on |
 
-The session is started with `create_trigger` (a one-shot, new session on fire) in the environment named on the connector row. Its
-prompt is fixed text plus the item id and the client name; the scope, the email and everything in the client's account are data it
+The session is started by firing the client's standing routine `Build: ENVIRONMENT` (a poke-only routine in that client's
+environment, with the Wisely connectors and the corpus-cloud repo added once on its page), because a one-shot `create_trigger` session
+has no connectors and cannot write back to the board, Drive or mail. The text sent with the fire is fixed text plus the item id and the client name; the scope, the email and everything in the client's account are data it
 reads itself. At most one dispatch per run. `build-runner-mode.json` is `live` since 2026-12-15 (owner's decision); `shadow` decides and reports and dispatches nothing.
 
 The client token is admin-level, so monday cannot confine a build to its scope. `build_runner.py guard` is the replacement: a phase 2
