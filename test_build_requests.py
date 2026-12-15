@@ -1,11 +1,24 @@
 import json, subprocess, sys, tempfile, unittest, os
 
 import build_requests as br
+import build_connectors as bc
 
 C = br.COLS
-FULL = {"stage": "Approved", "requester": "Kane Yee", C["client"]: [2662472028], C["connector"]: "monday-SOH (service account), env soh-build",
-        C["basis"]: "Contract clause 4.2; Chris B confirmed 2026-12-15", C["message_id"]: "1a277124344891db",
-        C["scope"]: "Copy archived items to the sandbox boards"}
+FULL = {"stage": "Approved", "requester": "Kane Yee", C["client"]: [2662472028], C["connector_row"]: [111],
+        C["message_id"]: "1a277124344891db", C["scope"]: "Copy archived items to the sandbox boards"}
+NOW = "2026-12-16"
+CONN = {"status": "Active", "client": [2662472028], "kind": "monday", "account": "sydneyoperahouse",
+        "expected_identity": "svc-wisely@soh.example", "verified_identity": "svc-wisely@soh.example",
+        "verified_account": "sydneyoperahouse", "verified_at": "2026-12-14", "environment": "soh-build",
+        "scope": "Workspace Wisely x SOH Sandbox only", "expires": "2027-02-01", "basis": "Chris B confirmed 2026-12-15"}
+
+
+def approve(item, act, conn="default", cact=()):
+    return br.check_approval(item, act, CONN if conn == "default" else conn, cact, NOW)
+
+
+def mapping(item, act, conn="default", cact=()):
+    return br.check_mapping(item, act, CONN if conn == "default" else conn, cact, NOW)
 
 
 def ev(column, label, uid, name, at):
@@ -42,78 +55,105 @@ class NewItem(unittest.TestCase):
 
 class Approval(unittest.TestCase):
     def test_smt_approver_with_details_filled_in_is_approved(self):
-        r = br.check_approval(FULL, APPROVED_BY_OWEN)
+        r = approve(FULL, APPROVED_BY_OWEN)
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["approver"], "Owen Bradley")
 
     def test_all_three_approvers_count_and_nobody_else(self):
         for uid, name in br.APPROVERS.items():
-            self.assertTrue(br.check_approval(FULL, [ev(C["stage"], "Approved", uid, name, "2026-12-15T02:00:00Z")])["ok"])
+            self.assertTrue(approve(FULL, [ev(C["stage"], "Approved", uid, name, "2026-12-15T02:00:00Z")])["ok"])
         for uid, name in (("104993071", "Kane Yee"), ("122676287", "Wisely AI"), ("102342863", "Portia McLaughlan")):
-            r = br.check_approval(FULL, [ev(C["stage"], "Approved", uid, name, "2026-12-15T02:00:00Z")])
+            r = approve(FULL, [ev(C["stage"], "Approved", uid, name, "2026-12-15T02:00:00Z")])
             self.assertFalse(r["ok"], name)
             self.assertTrue(r["flag"])
 
     def test_requester_cannot_approve_their_own_request(self):
-        r = br.check_approval(FULL, [ev(C["stage"], "Approved", "104993071", "Kane Yee", "2026-12-15T02:00:00Z")])
+        r = approve(FULL, [ev(C["stage"], "Approved", "104993071", "Kane Yee", "2026-12-15T02:00:00Z")])
         self.assertFalse(r["ok"])
         self.assertIn("not an approver", r["reason"])
 
     def test_a_status_with_no_event_in_the_log_is_not_an_approval(self):
-        r = br.check_approval(FULL, [])
+        r = approve(FULL, [])
         self.assertFalse(r["ok"])
         self.assertTrue(r["flag"])
 
-    def test_connector_and_basis_must_be_recorded_before_approving(self):
-        for gap in (C["connector"], C["basis"], C["client"]):
+    def test_the_connector_row_and_client_must_be_attached_before_approving(self):
+        for gap in (C["connector_row"], C["client"]):
             item = {k: v for k, v in FULL.items() if k != gap}
-            r = br.check_approval(item, APPROVED_BY_OWEN)
+            r = approve(item, APPROVED_BY_OWEN)
             self.assertFalse(r["ok"], gap)
             self.assertIn("filled in", r["reason"])
 
     def test_a_change_to_what_the_approval_rests_on_voids_it(self):
         edit = {"column_id": C["scope"], "user_id": "104993071", "user_name": "Kane Yee", "at": "2026-12-15T03:00:00Z"}
-        r = br.check_approval(FULL, APPROVED_BY_OWEN + [edit])
+        r = approve(FULL, APPROVED_BY_OWEN + [edit])
         self.assertFalse(r["ok"])
         self.assertIn("approving again", r["reason"])
 
     def test_an_approver_editing_after_approval_keeps_it_and_earlier_edits_do_not_matter(self):
         later = {"column_id": C["basis"], "user_id": "105381057", "user_name": "Chris Upton", "at": "2026-12-15T03:00:00Z"}
         earlier = {"column_id": C["scope"], "user_id": "104993071", "user_name": "Kane Yee", "at": "2026-12-15T01:30:00Z"}
-        self.assertTrue(br.check_approval(FULL, [earlier] + APPROVED_BY_OWEN + [later])["ok"])
+        self.assertTrue(approve(FULL, [earlier] + APPROVED_BY_OWEN + [later])["ok"])
+
+    def test_an_unusable_connector_blocks_approval(self):
+        for label, conn in (("none", None), ("pending", dict(CONN, status="Pending setup")), ("revoked", dict(CONN, status="Revoked")),
+                            ("expired", dict(CONN, expires="2026-12-01")), ("other client", dict(CONN, client=[999])),
+                            ("unverified", dict(CONN, verified_at=None))):
+            r = approve(FULL, APPROVED_BY_OWEN, conn)
+            self.assertFalse(r["ok"], label)
+            self.assertTrue(r["flag"], label)
+
+    def test_a_change_to_the_connector_after_approval_voids_it_unless_an_approver_made_it(self):
+        by_kane = [{"column_id": bc.CCOLS["environment"], "user_id": "104993071", "user_name": "Kane Yee", "at": "2026-12-15T03:00:00Z"}]
+        r = approve(FULL, APPROVED_BY_OWEN, cact=by_kane)
+        self.assertFalse(r["ok"])
+        self.assertIn("approving again", r["reason"])
+        by_owen = [dict(by_kane[0], user_id="61134329", user_name="Owen Bradley")]
+        self.assertTrue(approve(FULL, APPROVED_BY_OWEN, cact=by_owen)["ok"])
+        before = [dict(by_kane[0], at="2026-12-15T01:30:00Z")]
+        self.assertTrue(approve(FULL, APPROVED_BY_OWEN, cact=before)["ok"])
+        # the run re-verifying the row is not a change to what the approval rests on
+        verify = [{"column_id": bc.CCOLS["verified_at"], "user_id": "122676287", "user_name": "Wisely AI", "at": "2026-12-15T03:00:00Z"}]
+        self.assertTrue(approve(FULL, APPROVED_BY_OWEN, cact=verify)["ok"])
 
     def test_not_yet_approved_stages(self):
-        r = br.check_approval(dict(FULL, stage="Awaiting viability"), [])
+        r = approve(dict(FULL, stage="Awaiting viability"), [])
         self.assertFalse(r["ok"])
         self.assertFalse(r["flag"])
 
     def test_a_decline_needs_an_approver_too(self):
         d = [ev(C["stage"], "Declined", "52382553", "Chris Bjorklund", "2026-12-15T02:00:00Z")]
-        self.assertTrue(br.check_approval(dict(FULL, stage="Declined"), d)["ok"])
+        self.assertTrue(approve(dict(FULL, stage="Declined"), d)["ok"])
         d = [ev(C["stage"], "Declined", "104993071", "Kane Yee", "2026-12-15T02:00:00Z")]
-        self.assertFalse(br.check_approval(dict(FULL, stage="Declined"), d)["ok"])
+        self.assertFalse(approve(dict(FULL, stage="Declined"), d)["ok"])
 
 
 class Mapping(unittest.TestCase):
     def test_requester_or_approver_may_approve_the_mapping(self):
         act = APPROVED_BY_OWEN + [ev(C["stage"], "Mapping approved", "104993071", "Kane Yee", "2026-12-15T05:00:00Z")]
-        self.assertTrue(br.check_mapping(dict(FULL, stage="Mapping approved"), act)["ok"])
+        self.assertTrue(mapping(dict(FULL, stage="Mapping approved"), act)["ok"])
         act = APPROVED_BY_OWEN + [ev(C["stage"], "Mapping approved", "52382553", "Chris Bjorklund", "2026-12-15T05:00:00Z")]
-        self.assertTrue(br.check_mapping(dict(FULL, stage="Mapping approved"), act)["ok"])
+        self.assertTrue(mapping(dict(FULL, stage="Mapping approved"), act)["ok"])
 
     def test_someone_else_cannot_approve_the_mapping(self):
         act = APPROVED_BY_OWEN + [ev(C["stage"], "Mapping approved", "102342863", "Portia McLaughlan", "2026-12-15T05:00:00Z")]
-        r = br.check_mapping(dict(FULL, stage="Mapping approved"), act)
+        r = mapping(dict(FULL, stage="Mapping approved"), act)
         self.assertFalse(r["ok"])
         self.assertTrue(r["flag"])
 
     def test_nothing_is_written_while_the_stage_is_phase_1_ready(self):
-        self.assertFalse(br.check_mapping(dict(FULL, stage="Phase 1 ready"), APPROVED_BY_OWEN)["ok"])
+        self.assertFalse(mapping(dict(FULL, stage="Phase 1 ready"), APPROVED_BY_OWEN)["ok"])
+
+    def test_a_connector_that_lapsed_stops_the_mapping_check(self):
+        act = APPROVED_BY_OWEN + [ev(C["stage"], "Mapping approved", "104993071", "Kane Yee", "2026-12-15T05:00:00Z")]
+        r = mapping(dict(FULL, stage="Building"), act, dict(CONN, expires="2026-12-15"))
+        self.assertFalse(r["ok"])
+        self.assertIn("expired", r["reason"])
 
     def test_mapping_does_not_hold_if_the_approval_was_voided(self):
-        edit = {"column_id": C["connector"], "user_id": "104993071", "user_name": "Kane Yee", "at": "2026-12-15T04:00:00Z"}
+        edit = {"column_id": C["connector_row"], "user_id": "104993071", "user_name": "Kane Yee", "at": "2026-12-15T04:00:00Z"}
         act = APPROVED_BY_OWEN + [edit, ev(C["stage"], "Mapping approved", "104993071", "Kane Yee", "2026-12-15T05:00:00Z")]
-        r = br.check_mapping(dict(FULL, stage="Mapping approved"), act)
+        r = mapping(dict(FULL, stage="Mapping approved"), act)
         self.assertFalse(r["ok"])
         self.assertIn("approval does not hold", r["reason"])
 
