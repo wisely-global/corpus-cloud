@@ -1453,7 +1453,8 @@ def cmd_queue_reconcile(a):
         tmp = qp + ".tmp"
         json.dump(q, open(tmp, "w"), indent=1, sort_keys=True)
         os.replace(tmp, qp)
-        event("maintainer-note", "tidy queue: %d row(s) closed by the live check (%s)" % (len(closed), "; ".join(c["row"] for c in closed)[:300]))
+        if os.path.exists(os.path.join(work(), "run.json")):      # a chat session has no run record: the queue write above is the result
+            event("maintainer-note", "tidy queue: %d row(s) closed by the live check (%s)" % (len(closed), "; ".join(c["row"] for c in closed)[:300]))
     out({"ok": True, "dry_run": bool(a.dry_run), "closed": closed, "left_open": left})
 
 
