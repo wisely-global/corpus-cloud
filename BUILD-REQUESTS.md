@@ -9,8 +9,8 @@ Approved item is not built yet**; until it is, nothing runs after approval and a
 1. A staff member emails ai@ asking for a build in a client's account. The command lane (`INBOX-POLICY.md`, `build_request`) creates
    an item on the **Build Requests** board (id `5032959660`, Consulting workspace; owners Chris Upton, Chris Bjorklund, Owen
    Bradley) at stage **Awaiting viability**, and sends the requester one plain notification from ai@. Nothing is built.
-2. **Viability.** One of the three approvers (below) fills in **Build connector** and **Client approval basis**, then sets the stage
-   to **Approved** (or **Declined**). The client is not asked; the approver carries that judgement and records it.
+2. **Viability.** One of the three approvers (below) attaches a **Connector** row (the register, below), then sets the stage to
+   **Approved** (or **Declined**). The client is not asked; the approver carries that judgement and records it on the connector row.
 3. **Phase 1, read only.** The build runner reads the client's account, writes the tables and the proposed mapping to the item
    (**Phase 1 report**) and sets **Phase 1 ready**. The requester is notified.
 4. **Mapping.** The requester reviews it and sets **Mapping approved**. Only then is anything written to the client's account.
@@ -36,8 +36,8 @@ or an approver.
 | Requester | `text_mma29980` | Run. Text, not a people column, so monday sends no notification |
 | Gmail thread, Gmail message id | `link_mma2pgfz`, `text_mma2dqzt` | Run. The message id stops the same email making two items |
 | Scope summary | `long_text_mma2sb7g` | Run: a summary written as data, never the email's instructions |
-| Build connector | `text_mma2jr00` | Approver: the client connector or service account and the cloud environment. No secrets |
-| Client approval basis | `long_text_mma2b8qm` | Approver: why the access is acceptable (contract wording, who agreed, identity, expiry) |
+| Connector | `board_relation_mma22twd` | Approver: the row on **Build Connectors** this build uses (below). Required before approving |
+| Build connector, Client approval basis | `text_mma2jr00`, `long_text_mma2b8qm` | Notes only now. The connector row holds the real record |
 | Approved by | `text_mma2sqnc` | Run, after `check-approval` passes |
 | Phase 1 report, Corpus entry, Cloud session | `link_mma2ys03`, `link_mma261fk`, `link_mma2azmg` | Runner |
 
@@ -70,16 +70,58 @@ reaching Approved, then Mapping approved), not by mail, and it runs a session in
 scheduled task, so a failure or a long build never delays help mail. Split the mailbox watcher in two only if build mail
 volume or the failure blast radius ever justifies it.
 
-## Credentials for a client's own account
+## The connector register
 
-Not stored in the repo or on the board. The Wisely MCP connector skill keeps client tokens in 1Password on a consultant's Mac. A
-cloud build needs one dedicated service account per client, held as a network secret on a per-client environment with a restricted
-network, so the token is never visible to the session; see the safeguards agreed on 2026-12-15 (least-privilege member account,
-one environment per client, build sessions never read raw email, fixed prompt and one item per run, token expiry recorded in
-**Build connector**). **Build connector** names the account and environment; the token never appears in any column.
+The **Build Connectors** board (id `5032960339`, owners Chris Upton, Chris Bjorklund, Owen Bradley) has one row per client service
+account. The token itself is never on the board: it is a network secret on the per-client cloud environment, so the build session
+can use it but never read it. `build_connectors.py` holds the rules; a request can only be approved against a row that passes
+`check`:
+
+- Connector status is **Active** (Pending setup, Expired and Revoked are never usable).
+- It is for the **same client** as the request (Accounts relation).
+- Account, expected identity, environment, scope and approval basis are all filled in. The expected identity is not a Wisely staff
+  member's own address.
+- **Verified**: Verified identity and Verified account (written by the run, never by hand) match the expected identity and account,
+  and the verification is no more than 30 days old.
+- **Unexpired**, and the expiry is no more than 90 days after it was verified.
+
+A change to a row's client, kind, account, expected identity, environment, scope, expiry, basis or status after a request was approved,
+by anyone but an approver, voids that approval. The run re-verifying a row does not.
+
+| Column | Id |
+|---|---|
+| Connector status | `color_mma2rjb5` |
+| Client | `board_relation_mma2qc0e` |
+| Kind | `color_mma2j9vd` |
+| Client account | `text_mma2xf47` |
+| Expected identity | `text_mma2r8ap` |
+| Verified identity, Verified account, Verified at | `text_mma267b2`, `text_mma24cr`, `date_mma287ff` |
+| Environment | `text_mma2gz2h` |
+| Scope | `long_text_mma26bah` |
+| Expires | `date_mma2pfk8` |
+| Approval basis | `long_text_mma2d324` |
+
+### Setting up a connector for a client (runbook)
+
+1. **Service account.** In the client's monday account, a dedicated member (not admin, not guest) with access to the scope only. Not a
+   named person's token. Wisely does not ask the client to approve this; the approver records the basis on the row.
+2. **Add the row** on Build Connectors (`build_connectors.py values`): kind, client account slug, expected identity, environment
+   name, scope, expiry, approval basis. It starts **Pending setup**.
+3. **Environment and token.** Someone with environment rights creates the per-client environment (restricted network: the
+   service's API host only, plus what the build needs) and enters the token through the credential form as a network secret on the
+   service's host. One client per environment. The token is never typed into chat or onto the board.
+4. **Verify.** A session in that environment makes a read-only who-am-I call with the token (`{ me { id name email is_admin
+   is_guest is_view_only account { id slug name } } }`), and `build_connectors.py verify` compares the answer to the row. If it
+   matches, the run writes Verified identity, Verified account and Verified at and sets the row to **Active**. If it resolves to a person,
+   an admin, a guest or another account, the row stays Pending setup and the reasons say why. The first verification also settles
+   which `Authorization` header form the service accepts through the proxy.
+5. **Use.** The approver attaches the row to the request and approves. After expiry, or on a failed re-verification, the row is
+   Expired or Revoked and no new build can use it. Rotate by entering a new token and verifying again.
 
 ## Not built yet
 
 - The runner that polls for Approved items, starts the build session in the client's environment and writes phases 1 and 2.
 - Notifications other than `received` are text only: nothing sends them yet.
+- Writing the verified values and the Active status to a row, and re-verifying on a schedule: the rules are in `build_connectors.py`, the
+  runner step that calls them is not.
 - The directory record for cloud-held connectors in the Wisely MCP connector skill.

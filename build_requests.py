@@ -5,7 +5,7 @@ A consultant emails ai@ asking for a build in a client's account. The run turns 
 board, and everything after that is a rule in this file so the agent never decides what it may do:
 
   build_requests.py values --record FILE        item name and column values for create_item (one JSON string)
-  build_requests.py check-approval --item FILE --activity FILE
+  build_requests.py check-approval --item FILE --activity FILE --connector FILE [--connector-activity FILE --staff-map FILE --now ISO]
         {"ok": bool, "stage": str, "approver": str, "reason": str, "flag": bool}
   build_requests.py check-mapping --item FILE --activity FILE
   build_requests.py check-complete --item FILE  {"ok": bool, "missing": [..]}
@@ -21,6 +21,8 @@ links as their url, relation as a list of item ids). --activity is a list, oldes
 """
 import argparse, json, re, sys
 
+import build_connectors as bc
+
 BUILD_BOARD_ID = 5032959660
 BOARD_URL = "https://wiselyglobal.monday.com/boards/%d" % BUILD_BOARD_ID
 
@@ -29,6 +31,7 @@ COLS = {
     "thread": "link_mma2pgfz", "message_id": "text_mma2dqzt", "scope": "long_text_mma2sb7g",
     "connector": "text_mma2jr00", "basis": "long_text_mma2b8qm", "approved_by": "text_mma2sqnc",
     "phase1": "link_mma2ys03", "corpus": "link_mma261fk", "session": "link_mma2azmg",
+    "connector_row": "board_relation_mma22twd",   # the row on Build Connectors; `connector` and `basis` above are now only notes
 }
 STAGES = ("Awaiting viability", "Approved", "Phase 1 ready", "Mapping approved", "Building", "Complete", "Declined")
 
@@ -36,7 +39,7 @@ STAGES = ("Awaiting viability", "Approved", "Phase 1 ready", "Mapping approved",
 APPROVERS = {"105381057": "Chris Upton", "52382553": "Chris Bjorklund", "61134329": "Owen Bradley"}
 
 # What an approval rests on. A change to any of these after the approval, by anyone but an approver, voids it.
-APPROVAL_BASIS_COLS = ("client", "scope", "connector", "basis")
+APPROVAL_BASIS_COLS = ("client", "scope", "connector_row")
 MAX_SCOPE = 2000
 MAX_NAME = 255
 MAX_NOTIFICATION = 1500
@@ -78,7 +81,7 @@ def _last_stage_event(activity, label):
     return hits[-1] if hits else None
 
 
-def check_approval(item, activity):
+def check_approval(item, activity, connector=None, connector_activity=(), now=None, staff_emails=()):
     stage = item.get("stage") or ""
     out = {"ok": False, "stage": stage, "approver": "", "reason": "", "flag": False}
     if stage not in ("Approved", "Declined"):
@@ -98,11 +101,21 @@ def check_approval(item, activity):
     if stage == "Declined":
         out.update(ok=True, reason="declined by %s" % out["approver"])
         return out
-    # The approver must have recorded how the build gets into the client's account before approving.
-    empty = [k for k in ("client", "connector", "basis", "message_id") if not _text(item.get(COLS[k]) if COLS[k] in item else item.get(k))]
+    # The approver must have attached the connector row (how the build gets into the client's account) before approving.
+    empty = [k for k in ("client", "connector_row", "message_id") if not _text(item.get(COLS[k]) if COLS[k] in item else item.get(k))]
     if empty:
         out.update(reason="approval needs these filled in first: " + ", ".join(empty), flag=True)
         return out
+    cc = bc.check_connector(connector, {"client": item.get(COLS["client"]) if COLS["client"] in item else item.get("client")}, now, staff_emails)
+    if not cc["ok"]:
+        out.update(reason="the connector cannot be used: " + "; ".join(cc["reasons"]), flag=True)
+        return out
+    rests_on = [bc.CCOLS[k] for k in bc.APPROVAL_RESTS_ON]
+    for e in connector_activity or ():
+        if e.get("at", "") > ev.get("at", "") and e.get("column_id") in rests_on and str(e.get("user_id", "")) not in APPROVERS:
+            out.update(reason="the connector's %s was changed by %s after the approval: it needs approving again" %
+                       (e["column_id"], e.get("user_name") or e.get("user_id")), flag=True)
+            return out
     for e in activity:
         if e.get("at", "") > ev.get("at", "") and e.get("column_id") in [COLS[k] for k in APPROVAL_BASIS_COLS] \
                 and str(e.get("user_id", "")) not in APPROVERS:
@@ -113,11 +126,12 @@ def check_approval(item, activity):
     return out
 
 
-def check_mapping(item, activity):
+def check_mapping(item, activity, connector=None, connector_activity=(), now=None, staff_emails=()):
     """Mapping approved is set by the requester (or an approver). Nothing is written to the client until it is."""
     stage = item.get("stage") or ""
     out = {"ok": False, "stage": stage, "reason": "", "flag": False}
-    base = check_approval(dict(item, stage="Approved") if stage in ("Mapping approved", "Building", "Complete") else item, activity)
+    base = check_approval(dict(item, stage="Approved") if stage in ("Mapping approved", "Building", "Complete") else item, activity,
+                          connector, connector_activity, now, staff_emails)
     if not base["ok"]:
         out.update(reason="the approval does not hold: " + base["reason"], flag=base["flag"])
         return out
@@ -194,6 +208,11 @@ def _load(p):
     return json.load(sys.stdin if p == "-" else open(p))
 
 
+def _conn_args(a):
+    return (_load(a.connector) if a.connector else None, _load(a.connector_activity) if a.connector_activity else (), a.now,
+            list(_load(a.staff_map)) if a.staff_map else ())
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -208,15 +227,18 @@ def main(argv=None):
             p.add_argument("--item", required=True)
             if name != "check-complete":
                 p.add_argument("--activity", required=True)
+                p.add_argument("--connector", help="the connector row, logical keys (build_connectors.from_board)")
+                p.add_argument("--connector-activity", help="activity-log events on the connector row")
+                p.add_argument("--staff-map"); p.add_argument("--now")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "values":
             r = new_item(_load(a.record))
             print(json.dumps({"name": r["name"], "columnValues": json.dumps(r["columnValues"])}))
         elif a.cmd == "check-approval":
-            print(json.dumps(check_approval(_load(a.item), _load(a.activity))))
+            print(json.dumps(check_approval(_load(a.item), _load(a.activity), *_conn_args(a))))
         elif a.cmd == "check-mapping":
-            print(json.dumps(check_mapping(_load(a.item), _load(a.activity))))
+            print(json.dumps(check_mapping(_load(a.item), _load(a.activity), *_conn_args(a))))
         elif a.cmd == "check-complete":
             print(json.dumps(check_complete(_load(a.item))))
         else:
