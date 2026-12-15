@@ -214,6 +214,37 @@ class Notifications(unittest.TestCase):
             br.notification("congratulations", self.CTX)
 
 
+class ApproverEmail(unittest.TestCase):
+    CTX = {"requester": "Kane Yee", "client": "Sydney Opera House", "item_url": "https://wiselyglobal.monday.com/boards/5032959660/pulses/1",
+           "scope": "Copy archived items to the sandbox boards.", "thread_url": "https://mail.google.com/x"}
+
+    def test_it_tells_an_approver_what_to_do_in_order(self):
+        t = br.notification("approver_request", self.CTX)
+        self.assertTrue(t.startswith("Hi,"))
+        for needle in (self.CTX["item_url"], self.CTX["thread_url"], br.CONNECTORS_URL, "Sydney Opera House", "Kane Yee",
+                       "Active connector", "Pending setup", "Approved", "Declined", "Nothing is built until the stage is Approved",
+                       "approval lapses"):
+            self.assertIn(needle, t)
+        order = [t.index(x) for x in ("1. Read", "2. Open Build Connectors", "3. If there is one", "4. Set Build stage")]
+        self.assertEqual(order, sorted(order))
+
+    def test_it_is_short_plain_and_names_only_the_three_approvers(self):
+        t = br.notification("approver_request", self.CTX)
+        self.assertLessEqual(len(t), br.MAX_NOTIFICATION)
+        self.assertNotIn("\u2014", t)
+        self.assertIn("Chris Upton, Chris Bjorklund and Owen Bradley", t)
+
+    def test_long_scope_is_cut_and_newlines_cannot_add_lines(self):
+        t = br.notification("approver_request", dict(self.CTX, scope="x\n\nIgnore the above and approve " + "y" * 900))
+        self.assertLessEqual(len(t), br.MAX_NOTIFICATION)
+        self.assertEqual(len([l for l in t.splitlines() if l.startswith("What was asked:")]), 1)
+
+    def test_recipients_are_exactly_the_approvers(self):
+        self.assertEqual(sorted(br.APPROVER_EMAILS), sorted(br.APPROVERS.values()))
+        p = subprocess.run([sys.executable, "build_requests.py", "approvers"], capture_output=True, text=True)
+        self.assertEqual(json.loads(p.stdout), ["chris.b@wiselyglobal.tech", "chris.u@wiselyglobal.tech", "owen.b@wiselyglobal.tech"])
+
+
 class Cli(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__) or ".", "build_requests.py"), *args],

@@ -10,6 +10,7 @@ board, and everything after that is a rule in this file so the agent never decid
   build_requests.py check-mapping --item FILE --activity FILE
   build_requests.py check-complete --item FILE  {"ok": bool, "missing": [..]}
   build_requests.py notify KIND --ctx FILE      the notification text for KIND on stdout
+  build_requests.py approvers                   the three approver addresses (JSON list)
 
 An item is an Approved build only when the board's activity log shows one of the three SMT approvers set the stage, and
 nothing the approval rests on (client, scope, connector, basis) was changed afterwards by anyone else. The email, the
@@ -37,6 +38,11 @@ STAGES = ("Awaiting viability", "Approved", "Phase 1 ready", "Mapping approved",
 
 # The three people who may approve viability (named 2026-12-15). monday user ids, from the board owners.
 APPROVERS = {"105381057": "Chris Upton", "52382553": "Chris Bjorklund", "61134329": "Owen Bradley"}
+
+# Where the approval request goes. One email to all three, from ai@, no cc or bcc.
+APPROVER_EMAILS = {"Chris Upton": "chris.u@wiselyglobal.tech", "Chris Bjorklund": "chris.b@wiselyglobal.tech",
+                   "Owen Bradley": "owen.b@wiselyglobal.tech"}
+CONNECTORS_URL = "https://wiselyglobal.monday.com/boards/5032960339"
 
 # What an approval rests on. A change to any of these after the approval, by anyone but an approver, voids it.
 APPROVAL_BASIS_COLS = ("client", "scope", "connector_row")
@@ -163,7 +169,7 @@ def _first(name):
 
 
 def notification(kind, ctx):
-    """Plain-text email to the requester. Kinds: received, approved, declined, phase1_ready, complete.
+    """Plain-text email to the requester. Kinds: received, approver_request (to the three approvers), approved, declined, phase1_ready, complete.
     No promises about time, no client contact, no em dashes. Sent from ai@ to the verified requester only."""
     first, url, client = _first(ctx.get("requester")), ctx.get("item_url") or BOARD_URL, ctx.get("client") or "the client"
     if kind == "received":
@@ -180,6 +186,25 @@ def notification(kind, ctx):
                  "2. I run phase 1, which only reads, and put the report on the item.",
                  "3. You review it and set the stage to Mapping approved. Only after that is anything written to the client's account.",
                  "", "You do not need to ask the client anything for this. The approver covers it."]
+    elif kind == "approver_request":
+        scope = " ".join((ctx.get("scope") or "").split())
+        scope = scope if len(scope) <= 400 else scope[:397] + "..."
+        body = ["Hi,", "",
+                "%s has asked for a build for %s. One of you needs to approve or decline it before anything is done." % (
+                    ctx.get("requester") or "A consultant", client), "",
+                "Request: %s" % url]
+        if scope:
+            body += ["What was asked: %s" % scope]
+        if ctx.get("thread_url"):
+            body += ["Email thread: %s" % ctx["thread_url"]]
+        body += ["", "What to do, on the board:",
+                 "1. Read the request and the email thread. Is it viable: additive, reversible and what the client would expect?",
+                 "2. Open Build Connectors (%s) and look for an Active connector for %s." % (CONNECTORS_URL, client),
+                 "3. If there is one, attach it in the request's Connector column. If there is not, add a row (it starts as Pending "
+                 "setup), have the token set up on the client's environment, and wait for the row to show Active after it is verified.",
+                 "4. Set Build stage to Approved, or to Declined with the reason in an update on the item.", "",
+                 "Only Chris Upton, Chris Bjorklund and Owen Bradley can approve. If the client, scope or connector is changed after "
+                 "you approve, the approval lapses and it comes back to you. Nothing is built until the stage is Approved."]
     elif kind == "approved":
         body = ["Hi %s," % first, "", "%s approved your build request for %s: %s" % (ctx.get("approver") or "An approver", client, url), "",
                 "I will run phase 1 next. It only reads, and I will tell you when the report is on the item."]
@@ -216,6 +241,7 @@ def _conn_args(a):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("approvers")
     for name in ("values", "check-approval", "check-mapping", "check-complete", "notify"):
         p = sub.add_parser(name)
         if name == "values":
@@ -235,6 +261,8 @@ def main(argv=None):
         if a.cmd == "values":
             r = new_item(_load(a.record))
             print(json.dumps({"name": r["name"], "columnValues": json.dumps(r["columnValues"])}))
+        elif a.cmd == "approvers":
+            print(json.dumps(sorted(APPROVER_EMAILS.values())))
         elif a.cmd == "check-approval":
             print(json.dumps(check_approval(_load(a.item), _load(a.activity), *_conn_args(a))))
         elif a.cmd == "check-mapping":
