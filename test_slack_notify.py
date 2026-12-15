@@ -59,8 +59,8 @@ class T(unittest.TestCase):
         self.assertEqual(self.run_raw("--muted", post=None).stdout.strip(), "yes")
         self.assertEqual(self.run_raw("--muted", post="true").stdout.strip(), "no")
 
-    def test_repo_file_is_muted_now(self):
-        self.assertFalse(json.load(open(os.path.join(HERE, "slack-mode.json")))["post"])
+    def test_repo_file_is_valid(self):
+        self.assertIn(json.load(open(os.path.join(HERE, "slack-mode.json")))["post"], (True, False))
 
     def test_post_sends_channel_and_text_and_no_token(self):
         rc, out = self.run_cli("--text", "hello")

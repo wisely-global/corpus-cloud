@@ -53,6 +53,7 @@ APPROVAL_BASIS_COLS = ("client", "scope", "connector_row")
 MAX_SCOPE = 2000
 MAX_NAME = 255
 MAX_NOTIFICATION = 1500
+MAX_COMPLETE_NOTICE = 4000   # the complete notice carries the details summary
 
 
 def _text(v):
@@ -292,10 +293,13 @@ def notification(kind, ctx):
         body = ["Hi %s," % first, "", "The build for %s is complete: %s" % (client, url), "",
                 "The result has been read back and recorded in the client's corpus. The item holds the report, the corpus entry "
                 "and the session link."]
+        details = [str(x).strip() for x in (ctx.get("details") or []) if str(x).strip()][:40]
+        if details:
+            body += ["", "Details, from a check made after the build:"] + ["- " + d[:300] for d in details]
     else:
         raise ValueError("unknown notification kind: %s" % kind)
     text = "\n".join(body + ["", "Wisely AI"])
-    if len(text) > MAX_NOTIFICATION or "—" in text:
+    if len(text) > (MAX_COMPLETE_NOTICE if kind == "complete" else MAX_NOTIFICATION) or "—" in text:
         raise ValueError("notification breaks the length or style rule")
     return text
 

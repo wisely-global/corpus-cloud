@@ -130,7 +130,12 @@ PHASE = {
         "anything already present (check by source id so a re-run is safe), then read every written item back and compare it with "
         "the source. Write a corpus entry for the client with the client-corpus sync (what was built, requester, approver, connector, "
         "dates, links), set the Corpus entry link, run `python3 build_requests.py check-complete` and set the stage to 'Complete' only "
-        "if it is ok, then send the requester the complete notice. If anything is off, set nothing to Complete: add an item update "
+        "if it is ok. Before the notice, make one more read-only pass over the written boards, separate from the write loop: count "
+        "the items per board against the plan, count distinct source ids and any duplicates, confirm no Person or Assignee value and "
+        "no Done status was written, and list every way the result differs from what the request email asked for and every open "
+        "point from the Phase 1 report. Then send the requester the complete notice with `python3 build_requests.py notify complete` "
+        "with those findings as short plain lines in the ctx `details` list (counts, checks, differences, open points; no em dashes, "
+        "no client names beyond the board names). If anything is off, set nothing to Complete: add an item update "
         "saying what happened and stop."
     ),
 }

@@ -173,4 +173,8 @@ A `Build: ENVIRONMENT` routine runs in an environment limited to the client's AP
 
 ## Muting the Slack channel
 
-`slack-mode.json` with `"post": false` mutes every post to the wisley-agent channel: `slack_notify.py` posts nothing and exits 0, and each job prompt tells its run to check `slack_notify.py --muted` before any post, by script or connector. Muted runs still do everything else (error emails, tickets, the final reply). Set `"post": true` to turn it back on. Muted since 2026-12-15 while the first build is worked through.
+`slack-mode.json` with `"post": false` mutes every post to the wisley-agent channel: `slack_notify.py` posts nothing and exits 0, and each job prompt tells its run to check `slack_notify.py --muted` before any post, by script or connector. Muted runs still do everything else (error emails, tickets, the final reply). Set `"post": true` to turn it back on. Muted on 2026-12-15 while the first build was worked through, and turned back on the same day.
+
+## Complete notice carries a details summary
+
+Before a phase 2 session sends the complete notice it makes a separate read-only pass over the written boards (counts against the plan, source-id duplicates, no person or Done values, differences from the request, open points) and sends the findings in the notice's `details` lines. The requester always gets the check and the report, not only the word "complete". Gmail `reply` and `send_message` are allowed in `.claude/settings.json` so a build session can send the notices without a prompt; notices still go only to the verified requester.

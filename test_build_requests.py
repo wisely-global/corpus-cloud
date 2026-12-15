@@ -242,6 +242,14 @@ class Complete(unittest.TestCase):
         r = br.check_complete({k: v for k, v in self.DONE.items() if k != C["corpus"]})
         self.assertIn("Corpus entry", r["missing"])
 
+    def test_complete_notice_carries_details_and_keeps_the_style_rules(self):
+        ctx = {"requester": "Kane Yee", "client": "Sydney Opera House", "details": ["Choir of Man: 42 items", "No person values set"]}
+        t = br.notification("complete", ctx)
+        self.assertIn("Details, from a check made after the build:", t); self.assertIn("- Choir of Man: 42 items", t)
+        self.assertNotIn("Details", br.notification("complete", {"requester": "Kane Yee"}))
+        with self.assertRaises(ValueError):
+            br.notification("complete", dict(ctx, details=["bad \u2014 dash"]))
+
     def test_cannot_complete_from_an_earlier_stage(self):
         self.assertFalse(br.check_complete(dict(self.DONE, stage="Approved"))["ok"])
 
