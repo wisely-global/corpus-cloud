@@ -51,6 +51,25 @@ requester only, no promise of time, and never to the client. `received` can with
 (`supersedes_earlier_reply`): the first one sent to Kane Yee did that, because the support inbox had already answered his email
 as an unlisted command.
 
+## Watchers: one on the mailbox, one on the board
+
+**One mailbox watcher.** The support intake run (hourly) reads the ai@ mailbox once and splits each message by lane from its headers:
+help@ group mail is a support ticket, a direct message from verified staff is a command, and `build_request` is one command in that
+lane. Build requests are not a second reader of the mailbox because:
+
+- Both lanes read the same staged mail, so two readers would need a way to avoid handling a message twice. One log and one
+  message-id check already do that.
+- Intake only creates an item and sends one notice. It is cheap, and an hour's wait is fine for something that waits for an
+  approver anyway.
+- The lanes are separated by code, not by running separately: `builds` in `support-mode.json` switches build intake off on its own
+  (the message is held, unread, with no reply), and `support_commands.py authorize` refuses a build request unless it is on.
+  help@ mail is never turned into a build request, whoever sent it.
+
+**A separate board watcher (not built yet).** Doing the work is a different job: it is driven by the Build Requests board (an item
+reaching Approved, then Mapping approved), not by mail, and it runs a session in the client's environment. That is the second
+scheduled task, so a failure or a long build never delays help mail. Split the mailbox watcher in two only if build mail
+volume or the failure blast radius ever justifies it.
+
 ## Credentials for a client's own account
 
 Not stored in the repo or on the board. The Wisely MCP connector skill keeps client tokens in 1Password on a consultant's Mac. A

@@ -34,13 +34,31 @@ class Authorize(unittest.TestCase):
         self.assertNotIn("color_mm9x1mcj", r["writes"])
 
     def test_build_request_is_tier2_on_the_build_board_for_any_staff_and_a_registered_client(self):
-        r = auth("build_request", "kane@wiselyglobal.tech", client="Inkling", text="Copy archived items to the sandbox")
+        on = {"builds": True}
+        ask = lambda sender="kane@wiselyglobal.tech", **a: sc.authorize("build_request", sender, a, REG, STAFF, on)
+        r = ask(client="Inkling", text="Copy archived items to the sandbox")
         self.assertTrue(r["allowed"] and r["tier"] == 2, r)
         self.assertEqual(r["board_id"], 5032959660)
         self.assertNotIn("status", r["writes"])
-        self.assertFalse(auth("build_request", "kane@wiselyglobal.tech", client="Nobody Ltd", text="x")["allowed"])
-        self.assertFalse(auth("build_request", "x@evil.com", client="Inkling", text="x")["allowed"])
-        self.assertFalse(auth("build_request", "kane@wiselyglobal.tech", client="Inkling", text="x" * 2001)["allowed"])
+        self.assertFalse(ask(client="Nobody Ltd", text="x")["allowed"])
+        self.assertFalse(ask(sender="x@evil.com", client="Inkling", text="x")["allowed"])
+        self.assertFalse(ask(client="Inkling", text="x" * 2001)["allowed"])
+
+    def test_build_request_is_held_with_no_reply_unless_the_builds_switch_is_true(self):
+        a = dict(client="Inkling", text="Copy archived items")
+        for modes in (None, {}, {"builds": False}, {"builds": "yes"}, {"commands": True}):
+            r = sc.authorize("build_request", "kane@wiselyglobal.tech", a, REG, STAFF, modes)
+            self.assertFalse(r["allowed"], modes)
+            self.assertTrue(r["hold"], modes)
+            self.assertIsNone(sc.refusal_reply(r, "Kane Yee"), modes)
+        # a non-staff sender is told nothing about the lane either way
+        r = sc.authorize("build_request", "x@evil.com", a, REG, STAFF, {"builds": True})
+        self.assertFalse(r["allowed"])
+
+    def test_other_commands_do_not_depend_on_the_builds_switch(self):
+        r = sc.authorize("client_tier", "kane@wiselyglobal.tech", {"client": "Inkling"}, REG, STAFF, {"builds": False})
+        self.assertTrue(r["allowed"])
+
 
     def test_set_status_uses_the_boards_labels_and_leaves_done_to_a_person(self):
         base = dict(ticket_id="1", client_of_ticket="Inkling")
@@ -133,6 +151,43 @@ class LogViews(unittest.TestCase):
                "Authentication-Results: mx; dkim=pass; spf=pass; dmarc=pass\n\nWhat tier is Inkling?\n")
         r = si.classify(raw, REG, {}, NOW)
         self.assertEqual((r["lane"], r["sender"]), ("staff-command", "kane@wiselyglobal.tech"))
+
+
+
+class Refusal(unittest.TestCase):
+    def test_not_in_the_list_is_a_fixed_text_that_sends_the_sender_nowhere_else(self):
+        r = auth("copy_boards", "kane@wiselyglobal.tech")
+        t = sc.refusal_reply(r, "Kane Yee")
+        self.assertTrue(t.startswith("Hi Kane,"))
+        self.assertIn("Nothing was changed anywhere", t)
+        self.assertIn("Owen Bradley, or Shana Bonalos as backup", t)
+        self.assertIn("a build request for a registered client", t)
+        for w in ("Claude", "session", "started there", "connection"):
+            self.assertNotIn(w, t)
+        self.assertNotIn("\u2014", t)
+
+    def test_missing_arguments_are_named(self):
+        t = sc.refusal_reply(auth("log_ticket", "kane@wiselyglobal.tech", client="Inkling"), "Kane Yee")
+        self.assertIn("I need this to carry it out: text.", t)
+
+    def test_a_reason_from_authorize_is_passed_on(self):
+        r = auth("set_status", "kane@wiselyglobal.tech", ticket_id="1", status="Open", client_of_ticket="Inkling")
+        t = sc.refusal_reply(r, "Kane Yee")
+        self.assertIn("Only the people named on that client's accounts row", t)
+
+    def test_an_allowed_command_has_no_refusal(self):
+        self.assertIsNone(sc.refusal_reply(auth("held_list", "kane@wiselyglobal.tech"), "Kane Yee"))
+
+    def test_cli_exits_3_with_no_output_for_a_held_message(self):
+        import subprocess, sys
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump({"allowed": False, "hold": True, "tier": 2, "reason": "x"}, f)
+        try:
+            p = subprocess.run([sys.executable, "support_commands.py", "refusal", "--auth", f.name, "--name", "Kane Yee"],
+                               capture_output=True, text=True)
+        finally:
+            os.unlink(f.name)
+        self.assertEqual((p.returncode, p.stdout), (3, ""))
 
 
 if __name__ == "__main__":
