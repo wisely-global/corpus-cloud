@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__monday_com__change_item_column_values"
+    ]
+  }
+}
