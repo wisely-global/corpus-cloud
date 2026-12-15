@@ -105,8 +105,8 @@ by anyone but an approver, voids that approval. The run re-verifying a row does 
 
 ### Setting up a connector for a client (runbook)
 
-1. **Service account.** In the client's monday account, a dedicated member (not admin, not guest) with access to the scope only. Not a
-   named person's token. Wisely does not ask the client to approve this; the approver records the basis on the row.
+1. **Service account.** In the client's monday account, a dedicated service account that can edit the scope boards (admin-level is accepted: Wisely acts in client accounts as an
+   admin, and the verify step records a note when it is; not a guest or view-only). Not a named person's token. Wisely does not ask the client to approve this; the approver records the basis on the row.
 2. **Add the row** on Build Connectors (`build_connectors.py values`): kind, client account slug, expected identity, environment
    name, scope, expiry, approval basis. It starts **Pending setup**.
 3. **Environment and token.** Someone with environment rights creates the per-client environment (restricted network: the
@@ -115,8 +115,9 @@ by anyone but an approver, voids that approval. The run re-verifying a row does 
 4. **Verify.** A session in that environment makes a read-only who-am-I call with the token (`{ me { id name email is_admin
    is_guest is_view_only account { id slug name } } }`), and `build_connectors.py verify` compares the answer to the row. If it
    matches, the run writes Verified identity, Verified account and Verified at and sets the row to **Active**. If it resolves to a person,
-   an admin, a guest or another account, the row stays Pending setup and the reasons say why. The first verification also settles
-   which `Authorization` header form the service accepts through the proxy.
+   a guest, a view-only user or another account, the row stays Pending setup and the reasons say why. The first verification also settles
+   which `Authorization` header form the service accepts through the proxy (monday: the default `Bearer` form works). An admin token
+   passes with a note, because monday cannot then confine it to the scope: the scope text and the board-id allowlist are the boundary.
 5. **Use.** The approver attaches the row to the request and approves. After expiry, or on a failed re-verification, the row is
    Expired or Revoked and no new build can use it. Rotate by entering a new token and verifying again.
 

@@ -121,13 +121,15 @@ def verify_identity(whoami, conn, now=None):
         reasons.append("the token belongs to %s, not the expected identity" % (email or "an unknown user"))
     if slug.lower() != _s((conn or {}).get("account")).lower():
         reasons.append("the token is for account %s, not %s" % (slug or "unknown", _s((conn or {}).get("account"))))
-    if me.get("is_admin"):
-        reasons.append("the account is an admin: a service account must be a plain member with access to the scope only")
     if me.get("is_guest") or me.get("is_view_only"):
         reasons.append("the account is a guest or view-only: it cannot do a build")
     if reasons:
         return {"ok": False, "reasons": reasons, "writes": {}}
-    return {"ok": True, "reasons": [], "writes": {
+    # Wisely acts in client accounts as an admin-level actor, so an admin token is accepted. It is noted, because monday then cannot
+    # confine the token to the scope: the build's own board-id allowlist and read-back are the boundary.
+    notes = (["admin-level token: monday does not limit it to the scope, so the build must keep to the boards named in the scope"]
+             if me.get("is_admin") else [])
+    return {"ok": True, "reasons": [], "notes": notes, "writes": {
         CCOLS["verified_identity"]: email, CCOLS["verified_account"]: slug, CCOLS["verified_at"]: {"date": _today(now).isoformat()}}}
 
 
