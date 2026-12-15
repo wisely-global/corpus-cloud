@@ -1,5 +1,7 @@
 Daily corpus run summary.
 
+SLACK MUTE. Before any post to the Slack channel C0CGZ0K0C14 (by `python3 $CC/slack_notify.py` or by the Slack connector), run `python3 $CC/slack_notify.py --muted`. If it prints `yes`, post NOTHING to that channel by any route, and do not use the connector as a fallback; everything else the prompt asks for (error emails, ticket writes, the final reply) is unchanged, and the final reply says "Slack muted" in place of "Posted to Slack". If it prints `no`, post as the prompt says.
+
 This is an unattended scheduled task under the Wisely service account, in a cloud container. Nobody is watching this session and nobody will answer a question while it runs. Chris Upton owns this task.
 
 Use the client-corpus skill (it may be listed as client-corpus:client-corpus). Read its references/daily-summary.md and follow it exactly, with its scripts/unattended.py digest. Only the way the run records are read differs, as set out below.

@@ -1,5 +1,7 @@
 Run the client-corpus sweep in nightly mode, the same as the sweep command given the word nightly.
 
+SLACK MUTE. Before any post to the Slack channel C0CGZ0K0C14 (by `python3 $CC/slack_notify.py` or by the Slack connector), run `python3 $CC/slack_notify.py --muted`. If it prints `yes`, post NOTHING to that channel by any route, and do not use the connector as a fallback; everything else the prompt asks for (error emails, ticket writes, the final reply) is unchanged, and the final reply says "Slack muted" in place of "Posted to Slack". If it prints `no`, post as the prompt says.
+
 This is an UNATTENDED scheduled run under the Wisely service account, in a cloud container. Nobody is watching this session and nobody will answer a question while it runs. Chris Upton owns this task and is the person to contact when something goes wrong.
 
 Use the client-corpus skill (it may be listed as client-corpus:client-corpus). Read its references/unattended.md and follow it, with its scripts/unattended.py for the mechanics. Only the Drive mount differs, as set out under CLOUD STAGING below.

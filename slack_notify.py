@@ -6,11 +6,23 @@ the platform adds the Authorization header to requests to that host, so this scr
 missing or the app is not in the channel, Slack answers with an error code and this script exits 3 and says which.
 
   slack_notify.py --text "message"            (or the message on stdin)
+  slack_notify.py --muted                     prints yes or no (slack-mode.json)
   slack_notify.py --check                     auth.test only: proves the secret works and names the bot; posts nothing
 
 Exit 0 posted / check ok, 3 failed (the reason code is printed; no message content is echoed back).
 """
 import argparse, json, os, sys, urllib.request, urllib.error
+
+MODE_FILE = os.environ.get("SLACK_MODE_FILE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "slack-mode.json")
+
+
+def muted():
+    """True unless slack-mode.json says post: true. A missing or unreadable file means muted."""
+    try:
+        with open(MODE_FILE) as f:
+            return json.load(f).get("post") is not True
+    except Exception:  # noqa: BLE001
+        return True
 
 CHANNEL = os.environ.get("CORPUS_SLACK_CHANNEL", "C0CGZ0K0C14")   # wisley-agent (private); the app must be a member
 API = os.environ.get("SLACK_API_BASE", "https://slack.com/api").rstrip("/")
@@ -42,7 +54,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--text")
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--muted", action="store_true", help="print yes or no: whether posting to the channel is muted")
     a = ap.parse_args()
+    if a.muted:
+        print("yes" if muted() else "no")
+        return 0
     if a.check:
         r = call("auth.test")
         if r.get("ok"):
@@ -50,6 +66,9 @@ def main():
             return 0
         print(json.dumps({"ok": False, "error": r.get("error"), "hint": HINTS.get(r.get("error", ""), "")}))
         return 3
+    if muted():
+        print(json.dumps({"ok": True, "muted": True}))   # exit 0 so the caller does not fall back to the connector
+        return 0
     text = a.text if a.text is not None else sys.stdin.read()
     text = text.strip()
     if not text:
