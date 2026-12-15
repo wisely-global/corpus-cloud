@@ -75,7 +75,7 @@ def check_connector(conn, item, now=None, staff_emails=()):
     if c("kind") not in KINDS:
         reasons.append("kind must be one of: " + ", ".join(KINDS))
     for k, label in (("account", "client account"), ("expected_identity", "expected identity"), ("environment", "environment"),
-                     ("scope", "scope"), ("basis", "approval basis")):
+                     ("basis", "approval basis")):
         if not c(k):
             reasons.append("%s is empty" % label)
     ident = c("expected_identity").lower()
@@ -135,7 +135,7 @@ def verify_identity(whoami, conn, now=None):
 
 def new_row(record):
     """A row starts Pending setup. record: {name, client_item_id, kind, account, expected_identity, environment, scope, expires, basis}."""
-    need = ("name", "client_item_id", "kind", "account", "expected_identity", "environment", "scope", "expires", "basis")
+    need = ("name", "client_item_id", "kind", "account", "expected_identity", "environment", "expires", "basis")  # scope is optional
     missing = [k for k in need if not _s(record.get(k))]
     if missing:
         raise ValueError("missing: " + ", ".join(missing))
@@ -146,8 +146,10 @@ def new_row(record):
     values = {CCOLS["status"]: {"label": "Pending setup"}, CCOLS["client"]: {"item_ids": [int(record["client_item_id"])]},
               CCOLS["kind"]: {"label": record["kind"]}, CCOLS["account"]: record["account"],
               CCOLS["expected_identity"]: record["expected_identity"], CCOLS["environment"]: record["environment"],
-              CCOLS["scope"]: {"text": record["scope"]}, CCOLS["expires"]: {"date": _date(record["expires"]).isoformat()},
+              CCOLS["expires"]: {"date": _date(record["expires"]).isoformat()},
               CCOLS["basis"]: {"text": record["basis"]}}
+    if _s(record.get("scope")):
+        values[CCOLS["scope"]] = {"text": record["scope"]}
     return {"name": " ".join(record["name"].split())[:255], "columnValues": values}
 
 

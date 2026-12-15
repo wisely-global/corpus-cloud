@@ -81,7 +81,7 @@ can use it but never read it. `build_connectors.py` holds the rules; a request c
 
 - Connector status is **Active** (Pending setup, Expired and Revoked are never usable).
 - It is for the **same client** as the request (Accounts relation).
-- Account, expected identity, environment, scope and approval basis are all filled in. The expected identity is not a Wisely staff
+- Account, expected identity, environment and approval basis are all filled in (scope is an optional note: the boundary is the request's scope summary, which the approver approves). The expected identity is not a Wisely staff
   member's own address.
 - **Verified**: Verified identity and Verified account (written by the run, never by hand) match the expected identity and account,
   and the verification is no more than 30 days old.
@@ -108,7 +108,7 @@ by anyone but an approver, voids that approval. The run re-verifying a row does 
 1. **Service account.** In the client's monday account, a dedicated service account that can edit the scope boards (admin-level is accepted: Wisely acts in client accounts as an
    admin, and the verify step records a note when it is; not a guest or view-only). Not a named person's token. Wisely does not ask the client to approve this; the approver records the basis on the row.
 2. **Add the row** on Build Connectors (`build_connectors.py values`): kind, client account slug, expected identity, environment
-   name, scope, expiry, approval basis. It starts **Pending setup**.
+   name, expiry, approval basis (scope is optional). It starts **Pending setup**.
 3. **Environment and token.** Someone with environment rights creates the per-client environment (restricted network: the
    service's API host only, plus what the build needs) and enters the token through the credential form as a network secret on the
    service's host. One client per environment. The token is never typed into chat or onto the board.
@@ -117,7 +117,7 @@ by anyone but an approver, voids that approval. The run re-verifying a row does 
    matches, the run writes Verified identity, Verified account and Verified at and sets the row to **Active**. If it resolves to a person,
    a guest, a view-only user or another account, the row stays Pending setup and the reasons say why. The first verification also settles
    which `Authorization` header form the service accepts through the proxy (monday: the default `Bearer` form works). An admin token
-   passes with a note, because monday cannot then confine it to the scope: the scope text and the board-id allowlist are the boundary.
+   passes with a note, because monday cannot then confine it to the scope: the request's scope summary (approved, and voided if edited) is the boundary, not the connector row.
 5. **Use.** The approver attaches the row to the request and approves. After expiry, or on a failed re-verification, the row is
    Expired or Revoked and no new build can use it. Rotate by entering a new token and verifying again.
 
