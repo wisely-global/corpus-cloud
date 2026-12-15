@@ -1,7 +1,9 @@
 {
   "permissions": {
     "allow": [
-      "mcp__monday_com__change_item_column_values"
+      "mcp__monday_com__change_item_column_values",
+      "mcp__Gmail__reply",
+      "mcp__Gmail__send_message"
     ]
   }
 }
