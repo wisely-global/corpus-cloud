@@ -55,6 +55,19 @@ class Authorize(unittest.TestCase):
         r = sc.authorize("build_request", "x@evil.com", a, REG, STAFF, {"builds": True})
         self.assertFalse(r["allowed"])
 
+    def test_approve_mapping_is_a_build_board_write_for_staff_with_the_lane_on(self):
+        a = {"thread_id": "1a277124344891db"}
+        r = sc.authorize("approve_mapping", "kane@wiselyglobal.tech", a, REG, STAFF, {"builds": True})
+        self.assertTrue(r["allowed"] and r["tier"] == 2, r)
+        self.assertEqual(r["board_id"], 5032959660)
+        import build_requests as br
+        self.assertEqual(set(r["writes"]), {br.COLS["approved_boards"], br.COLS["mapping_msg"], br.COLS["stage"]})
+        self.assertFalse(sc.authorize("approve_mapping", "x@evil.com", a, REG, STAFF, {"builds": True})["allowed"])
+        self.assertFalse(sc.authorize("approve_mapping", "kane@wiselyglobal.tech", {}, REG, STAFF, {"builds": True})["allowed"])
+        for modes in (None, {"builds": False}):
+            h = sc.authorize("approve_mapping", "kane@wiselyglobal.tech", a, REG, STAFF, modes)
+            self.assertTrue(h["hold"] and not h["allowed"], modes)
+
     def test_other_commands_do_not_depend_on_the_builds_switch(self):
         r = sc.authorize("client_tier", "kane@wiselyglobal.tech", {"client": "Inkling"}, REG, STAFF, {"builds": False})
         self.assertTrue(r["allowed"])
