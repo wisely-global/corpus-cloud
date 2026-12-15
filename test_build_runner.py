@@ -144,17 +144,14 @@ class Mode(unittest.TestCase):
         self.assertIn(rn.mode(), ("shadow", "live"))
 
 
-class DispatchConfigTests(unittest.TestCase):
-    def test_config_is_well_formed_and_the_prompts_use_it(self):
+class DispatcherPromptTests(unittest.TestCase):
+    def test_dispatcher_prompt_keeps_its_guards(self):
         here = os.path.dirname(os.path.abspath(__file__))
-        cfg = json.load(open(os.path.join(here, "build-dispatch.json")))
-        self.assertRegex(cfg["routine_id"], r"^trig_[A-Za-z0-9]+$")
-        self.assertIsInstance(cfg["enabled"], bool)
-        runner = open(os.path.join(here, "job-prompt-build-runner.md")).read()
-        self.assertIn("build-dispatch.json", runner); self.assertIn("Authorization: Bearer placeholder", runner)
-        self.assertIn("dispatch requested for PHASE", runner)   # the once-per-24h guard against duplicate fires
         disp = open(os.path.join(here, "job-prompt-build-dispatcher.md")).read()
-        self.assertIn("ITEM", disp); self.assertIn("build_runner.py decide", disp); self.assertIn("slack_notify.py --muted", disp)
+        for needle in ("POKE build dispatcher", "build_runner.py decide", "slack_notify.py --muted", "fire_trigger", "One dispatch per poke",
+                       "Never set Approved, Declined, Mapping approved or Complete yourself"):
+            self.assertIn(needle, disp)
+        self.assertNotIn("\u2014", disp)
 
 
 if __name__ == "__main__":
