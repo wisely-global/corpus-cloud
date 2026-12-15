@@ -1,7 +1,8 @@
 {
-  "_note": "Read by job-prompt-support-intake.md at the start of every run. mode: live or shadow. Anything else, or an unreadable file, means shadow. In shadow the run classifies and reports and changes nothing but marking handled mail read. In live each switch below turns on one capability.",
+  "_note": "Read by job-prompt-support-intake.md at the start of every run. mode: live or shadow. Anything else, or an unreadable file, means shadow. In shadow the run classifies and reports and changes nothing but marking handled mail read. In live each switch below turns on one capability. builds: the build_request command (step 4f, BUILD-REQUESTS.md); with it off a build request is held for a person, unread, with no reply.",
   "mode": "live",
   "tickets": true,
   "acknowledgements": true,
-  "commands": true
+  "commands": true,
+  "builds": true
 }

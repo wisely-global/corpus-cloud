@@ -5,8 +5,10 @@ The run reads a staff message and, as judgement, names which command in the cata
 is a rule in this file, so the agent never decides what it is allowed to do:
 
   support_commands.py authorize --kind K --sender EMAIL [--client NAME] [--ticket-id N] [--arg key=value ...]
-                      --registry FILE --staff-map FILE
+                      --registry FILE --staff-map FILE --mode-file support-mode.json
         {"allowed": bool, "tier": 1|2|3, "reason": str, "writes": [column ids], "needs": [missing args]}
+  support_commands.py refusal --auth FILE --name FULL_NAME
+        The fixed text for a command that was not carried out (exit 3, no output: nothing to send, the message is held).
   support_commands.py client-info --registry FILE --client NAME [--sla FILE]
         Owner, people, tier and hours for the one client the name resolves to ({"error": ...} for none or several).
   support_commands.py held-list --log FILE [--days N] [--now ISO]
@@ -78,7 +80,7 @@ def account_team(client):
     return {n for k in ("cs", "am", "ic", "corpus_owners") for n in (p.get(k) or [])}
 
 
-def authorize(kind, sender, args, registry, staff_map):
+def authorize(kind, sender, args, registry, staff_map, modes=None):
     args = {k: v for k, v in (args or {}).items() if v not in (None, "")}
     if kind not in CATALOG:
         return {"allowed": False, "tier": 3, "reason": "not in the command list: a person decides", "writes": [], "needs": []}
@@ -86,6 +88,10 @@ def authorize(kind, sender, args, registry, staff_map):
     name = staff_name(sender, staff_map)
     if not name:
         return {"allowed": False, "tier": tier, "reason": "sender is not a known staff member", "writes": [], "needs": []}
+    if kind == "build_request" and (modes or {}).get("builds") is not True:
+        # The build lane is off (or the switches were not given): hold for a person. No reply, so a staff member is never told
+        # to start work elsewhere; the message stays unread (CLAUDE.md, held mail).
+        return {"allowed": False, "tier": tier, "hold": True, "reason": "build lane is off: held for a person", "writes": [], "needs": []}
     needs = [k for k in required if k not in args]
     if needs:
         return {"allowed": False, "tier": tier, "reason": "missing: " + ", ".join(needs), "writes": [], "needs": needs}
@@ -120,6 +126,30 @@ def authorize(kind, sender, args, registry, staff_map):
     if kind == "set_status":
         out["status_label"] = args["status"]          # the board's own Status label to write
     return out
+
+
+NOT_HANDLED = ("open tickets, ticket status, who owns a client, a client's tier, held list, summary, a draft reply, log a ticket, "
+               "set a status, add a note, assign, link, pause or resume a ticket, and a build request for a registered client")
+
+
+def refusal_reply(auth, staff_name):
+    """The one text sent to a staff member when a command is not carried out. Fixed wording: the run does not write it, so it
+    cannot tell the sender to do the work somewhere else. None when the message is held and gets no reply."""
+    if auth.get("allowed") or auth.get("hold"):
+        return None
+    first = (staff_name or "there").split()[0]
+    if auth.get("needs"):
+        why = "I need this to carry it out: %s." % ", ".join(auth["needs"])
+    elif auth.get("tier") == 3 or "not in the command list" in (auth.get("reason") or ""):
+        why = "This is not something I handle from email. I handle: %s." % NOT_HANDLED
+    else:
+        why = "%s." % (auth.get("reason") or "It is not allowed").rstrip(".").capitalize()
+    text = "\n".join(["Hi %s," % first, "", "I did not act on this. %s" % why, "",
+                      "Nothing was changed anywhere. A person decides on anything else: Owen Bradley, or Shana Bonalos as backup.",
+                      "", "Wisely AI"])
+    if len(text) > 1500 or "\u2014" in text:
+        raise ValueError("refusal breaks the length or style rule")
+    return text
 
 
 def client_info(registry, name, sla_cfg=None):
@@ -183,6 +213,8 @@ def main(argv=None):
     a = sub.add_parser("authorize"); a.add_argument("--kind", required=True); a.add_argument("--sender", required=True)
     a.add_argument("--client"); a.add_argument("--ticket-id"); a.add_argument("--arg", action="append", default=[])
     a.add_argument("--registry", required=True); a.add_argument("--staff-map", required=True)
+    a.add_argument("--mode-file", help="support-mode.json: the build_request kind needs its `builds` switch on")
+    r = sub.add_parser("refusal"); r.add_argument("--auth", required=True); r.add_argument("--name", required=True)
     c = sub.add_parser("client-info"); c.add_argument("--registry", required=True); c.add_argument("--client", required=True)
     c.add_argument("--sla")
     h = sub.add_parser("held-list"); h.add_argument("--log", required=True); h.add_argument("--days", type=int, default=7)
@@ -198,7 +230,14 @@ def main(argv=None):
                 args["client"] = x.client
             if x.ticket_id:
                 args["ticket_id"] = x.ticket_id
-            out = authorize(x.kind, x.sender, args, json.load(open(x.registry)), json.load(open(x.staff_map)))
+            modes = json.load(open(x.mode_file)) if x.mode_file else None
+            out = authorize(x.kind, x.sender, args, json.load(open(x.registry)), json.load(open(x.staff_map)), modes)
+        elif x.cmd == "refusal":
+            text = refusal_reply(json.load(open(x.auth)), x.name)
+            if text is None:
+                return 3                      # held or allowed: no refusal to send
+            print(text)
+            return 0
         elif x.cmd == "client-info":
             out = client_info(json.load(open(x.registry)), x.client, json.load(open(x.sla)) if x.sla else None)
         elif x.cmd == "held-list":
