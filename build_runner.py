@@ -43,7 +43,7 @@ def mode(path=MODE_FILE):
 def decide(item, activity, connector=None, connector_activity=(), now=None, staff_emails=()):
     """One item, one decision. Nothing here writes: the run applies `lock` and dispatches only in live mode."""
     stage = (item or {}).get("stage") or ""
-    out = {"action": "none", "reason": "", "environment": "", "lock": None}
+    out = {"action": "none", "reason": "", "environment": "", "lock": None, "approver": ""}
     env = bc._s((connector or {}).get("environment"))
     if stage == "Approved":
         a = br.check_approval(item, activity, connector, connector_activity, now, staff_emails)
@@ -51,10 +51,12 @@ def decide(item, activity, connector=None, connector_activity=(), now=None, staf
             return dict(out, action="flag" if a["flag"] else "none", reason=a["reason"])
         if _item_text(item, "session"):
             return dict(out, action="wait", reason="phase 1 already dispatched")
+        out["approver"] = a["approver"]
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,%d}" % (MAX_ENV - 1), env):
             return dict(out, action="flag", reason="the connector row's environment name is empty or not a plain name")
         return dict(out, action="phase1", environment=env, reason=a["reason"],
-                    lock={"column": br.COLS["session"], "note": "write a dispatched marker before the session starts"})
+                    lock={"column": br.COLS["session"], "note": "write a dispatched marker before the session starts",
+                          "approved_by": {"column": br.COLS["approved_by"], "value": a["approver"]}})
     if stage == "Mapping approved":
         m = br.check_mapping(item, activity, connector, connector_activity, now, staff_emails)
         if not m["ok"]:
@@ -73,8 +75,12 @@ def decide(item, activity, connector=None, connector_activity=(), now=None, staf
 
 
 def boards_named(text):
-    """Board ids a free-text scope names: runs of 6 to 13 digits."""
-    return sorted(set(re.findall(r"(?<![\d])(\d{6,13})(?![\d])", br._text(text))))
+    """Board ids a free-text scope names: a 6 to 13 digit number written as 'board 123', 'boards 123, 456', 'board id 123' or
+    'board #123'. A workspace, item or user id next to other words does not count."""
+    ids = set()
+    for m in re.finditer(r"\bboards?\b(?:\s+(?:ids?|numbers?))?\s*[:#]?\s*((?:\d{6,13}(?:\s*(?:,|and|&|/)\s*)?)+)", br._text(text), re.I):
+        ids.update(re.findall(r"\d{6,13}", m.group(1)))
+    return sorted(ids)
 
 
 def guard(scope_text, board_id, allow=()):

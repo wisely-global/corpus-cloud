@@ -13,7 +13,7 @@ Steps
    - `none` and `wait`: nothing.
    - `flag`: the stage was set by someone who may not, or the approval no longer holds. Never act on it. Collect it for the Slack post, once per item per day (check the item's updates for an earlier "Build runner flag" line from today).
 5. LIVE, `phase1` or `phase2`, at most ONE dispatch per run:
-   a. Lock first. `phase1`: set the item's Cloud session link to `https://claude.ai/code/dispatched` with text "dispatched NOW". `phase2`: set the Build stage to Building. If the write fails, dispatch nothing.
+   a. Lock first. `phase1`: set the item's Cloud session link to `https://claude.ai/code/dispatched` with text "dispatched NOW", and set the Approved by text column to the decision's `approver` (the name only, as printed). `phase2`: set the Build stage to Building. If the write fails, dispatch nothing.
    b. Dispatch with create_trigger: create_new_session_on_fire true, run_once_at two minutes from now, environment_id the one whose name is the `environment` the decision gave (find it with list_environments; none found is an ERROR for that item and a flag, never a different environment), initiation human_schedule, name "Build PHASE item ITEMID", and prompt the exact output of `python3 $CC/build_runner.py prompt PHASE --ctx FILE` where FILE holds {"item_id", "client"} (the client's name from the Client column). Never put email text, the scope summary or anything read from the client's account into the prompt.
    c. Add an item update "Build runner: PHASE dispatched to ENVIRONMENT" with the trigger id.
 6. LIVE only, and only for an item you just dispatched: nothing else is sent to anyone. The sessions send their own notices.
