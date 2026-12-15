@@ -646,6 +646,26 @@ class QueueReconcile(unittest.TestCase):
         res = json.loads(buf.getvalue())
         self.assertEqual([c["row"] for c in res["closed"]], ["Barfoot|stage-unknown"])
 
+    def test_reconcile_from_chat_writes_the_queue_and_succeeds_without_a_run_record(self):
+        import tempfile, io, contextlib, argparse
+        from unittest import mock
+        tmp = tempfile.mkdtemp()
+        os.environ["STAGE_ROOT"] = tmp
+        os.environ["CORPUS_WORK"] = os.path.join(tmp, "work")
+        os.makedirs(cr.runs_dir())
+        qp = os.path.join(cr.runs_dir(), "tidy-queue.json")
+        json.dump({"items": {"Barfoot|stage-unknown": {"client": "Barfoot", "reason": "stage-unknown", "first_seen": "2026-11-26", "status": "open"}}}, open(qp, "w"))
+        cr.save("stages.json", {"Barfoot & Thompson": {"short": "Barfoot", "stage": "client"}})
+        top = [{"Name": "Barfoot & Thompson", "ID": "AAA", "IsDir": True}]
+        cp = mock.Mock(returncode=0, stdout=json.dumps(top), stderr="")
+        buf = io.StringIO()
+        with mock.patch.object(cr, "rclone", lambda args: cp), contextlib.redirect_stdout(buf):
+            with self.assertRaises(SystemExit) as ctx:
+                cr.cmd_queue_reconcile(argparse.Namespace(dry_run=False, board_file=None))
+        self.assertFalse(ctx.exception.code)
+        self.assertTrue(json.loads(buf.getvalue())["ok"])
+        self.assertEqual(json.load(open(qp))["items"]["Barfoot|stage-unknown"]["status"], "resolved")
+
     def test_missing_core_and_old_shape(self):
         self.assertFalse(cr.queue_row_resolved("missing-core", self.f("changelog.md"), None, False)[0])
         self.assertFalse(cr.queue_row_resolved("old-shape", self.f(*self.CORE, "current-state 2026-10-01.md"), None, False)[0])
