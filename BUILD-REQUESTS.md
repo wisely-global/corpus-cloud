@@ -152,7 +152,7 @@ touched those columns, and the runner refuses to start phase 2 with no Approved 
 The session is started by firing the client's standing routine `Build: ENVIRONMENT` (a poke-only routine in that client's
 environment, with the Wisely connectors and the corpus-cloud repo added once on its page), because a one-shot `create_trigger` session
 has no connectors and cannot write back to the board, Drive or mail. The text sent with the fire is fixed text plus the item id and the client name; the scope, the email and everything in the client's account are data it
-reads itself. At most one dispatch per run. `build-runner-mode.json` is `live` since 2026-12-15 (owner's decision); `shadow` decides and reports and dispatches nothing.
+reads itself. The scheduled runner only decides and reports. It cannot start sessions (a scheduled session has no `list_triggers` or `fire_trigger`), so a READY item is posted to Slack once and a person or a chat session dispatches it: lock the item (phase 1: dispatch marker in Cloud session and Approved by; phase 2: stage Building), then `fire_trigger` on the routine `Build: ENVIRONMENT` with the output of `build_runner.py prompt`, then record the session link on the item. `build-runner-mode.json` is `live` since 2026-12-15 (owner's decision); `shadow` decides and posts nothing.
 
 The client token is admin-level, so monday cannot confine a build to its scope. `build_runner.py guard` is the replacement: a phase 2
 session may write only to board ids the request's scope names or the requester approved in the Phase 1 report, and the prompt
