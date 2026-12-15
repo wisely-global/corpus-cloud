@@ -56,6 +56,16 @@ A command is plain English in the email; these are the meanings the run recognis
 | link ticket N to ticket M | Marks a duplicate | Unlinking |
 | pause ticket N / resume ticket N | Adds or removes the `Agent/Paused` label | The other command |
 
+**Tier 2, build requests (Build Requests board only, see `BUILD-REQUESTS.md`):**
+
+| Command | Change | Undone by |
+|---|---|---|
+| build request for client X: ... | Creates an item on the Build Requests board at stage Awaiting viability, requester the staff member, and sends one notification to them. Changes nothing in the client's account | An approver setting it to Declined |
+
+Any staff member may ask, for any registered client. The request is only a request: it runs when one of Chris Upton, Chris
+Bjorklund or Owen Bradley sets the stage to Approved on the board, which `build_requests.py check-approval` verifies against the
+board's activity log. The client is not asked: the approver records the basis for the access on the item.
+
 Anything not in these two tables is Tier 3. That includes closing a ticket as resolved with a client-facing note,
 changing a client's Tier or people, and every send to a client.
 

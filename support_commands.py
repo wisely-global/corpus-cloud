@@ -20,6 +20,7 @@ import argparse, datetime as dt, json, os, re, sys
 
 import support_intake as si
 from support_tickets import SUPPORT_BOARD_ID, COLS, STATUS_LABELS, status_label
+import build_requests as br
 
 LEADS = ("Owen Bradley", "Shana Bonalos")        # support lead and backup (named 2026-12-10)
 MAX_NOTE = 2000
@@ -42,6 +43,9 @@ CATALOG = {
     "link_tickets": (2, "account_team", ("ticket_id", "other_ticket_id"), (COLS["linked"],)),
     "pause_ticket": (2, "account_team", ("ticket_id",), (COLS["held_reason"],)),
     "resume_ticket": (2, "account_team", ("ticket_id",), (COLS["held_reason"],)),
+    # Creates an item on the Build Requests board (BUILD-REQUESTS.md), not the support board. Awaiting viability changes nothing in
+    # the client's account and is undone by Declined, so it is Tier 2; the build itself is gated by the SMT approval in build_requests.py.
+    "build_request": (2, "staff", ("client", "text"), tuple(br.COLS.values())),
 }
 # Never, whoever asks (INBOX-POLICY.md): sending to a client, deleting, billing, access, structure and tier changes are not in
 # CATALOG, so they are Tier 3 by construction. The free text of log_ticket and add_note is data that is stored, never read as a command.
@@ -95,12 +99,14 @@ def authorize(kind, sender, args, registry, staff_map):
             return {"allowed": False, "tier": 3, "reason": "Done sends the client the board's Resolved email: a person sets it on the board",
                     "writes": [], "needs": []}
         args["status"] = label
+    if kind == "build_request" and len(args.get("text", "")) > br.MAX_SCOPE:
+        return {"allowed": False, "tier": tier, "reason": "text longer than %d characters" % br.MAX_SCOPE, "writes": [], "needs": []}
     if kind in ("add_note", "log_ticket") and len(args.get("text", "")) > MAX_NOTE:
         return {"allowed": False, "tier": tier, "reason": "text longer than %d characters" % MAX_NOTE, "writes": [], "needs": []}
     client, why = (None, "")
     if "client" in args:
         client, why = resolve_client(registry, args["client"])
-        if not client and kind != "log_ticket":
+        if not client and kind != "log_ticket":   # a build request needs a registered client: there is nothing to approve against
             return {"allowed": False, "tier": tier, "reason": why, "writes": [], "needs": []}
     if who == "account_team":
         # The run resolves the ticket's client from its Accounts relation and passes it as client_of_ticket.
@@ -110,7 +116,7 @@ def authorize(kind, sender, args, registry, staff_map):
             return {"allowed": False, "tier": tier, "reason": "only the people named on that client's Accounts row, Owen Bradley or "
                     "Shana Bonalos may do this", "writes": [], "needs": []}
     out = {"allowed": True, "tier": tier, "reason": "ok (%s)" % who, "writes": list(writes), "needs": [],
-           "board_id": SUPPORT_BOARD_ID if tier == 2 else None, "staff": name}
+           "board_id": (br.BUILD_BOARD_ID if kind == "build_request" else SUPPORT_BOARD_ID) if tier == 2 else None, "staff": name}
     if kind == "set_status":
         out["status_label"] = args["status"]          # the board's own Status label to write
     return out

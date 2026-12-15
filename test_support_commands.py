@@ -33,6 +33,15 @@ class Authorize(unittest.TestCase):
         self.assertIn("status", r["writes"])
         self.assertNotIn("color_mm9x1mcj", r["writes"])
 
+    def test_build_request_is_tier2_on_the_build_board_for_any_staff_and_a_registered_client(self):
+        r = auth("build_request", "kane@wiselyglobal.tech", client="Inkling", text="Copy archived items to the sandbox")
+        self.assertTrue(r["allowed"] and r["tier"] == 2, r)
+        self.assertEqual(r["board_id"], 5032959660)
+        self.assertNotIn("status", r["writes"])
+        self.assertFalse(auth("build_request", "kane@wiselyglobal.tech", client="Nobody Ltd", text="x")["allowed"])
+        self.assertFalse(auth("build_request", "x@evil.com", client="Inkling", text="x")["allowed"])
+        self.assertFalse(auth("build_request", "kane@wiselyglobal.tech", client="Inkling", text="x" * 2001)["allowed"])
+
     def test_set_status_uses_the_boards_labels_and_leaves_done_to_a_person(self):
         base = dict(ticket_id="1", client_of_ticket="Inkling")
         r = auth("set_status", "owen.b@wiselyglobal.tech", status="With owner", **base)
