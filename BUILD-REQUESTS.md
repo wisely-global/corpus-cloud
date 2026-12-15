@@ -121,10 +121,34 @@ by anyone but an approver, voids that approval. The run re-verifying a row does 
 5. **Use.** The approver attaches the row to the request and approves. After expiry, or on a failed re-verification, the row is
    Expired or Revoked and no new build can use it. Rotate by entering a new token and verifying again.
 
+## The runner
+
+`build_runner.py` holds the rules and `job-prompt-build-runner.md` is the hourly task's prompt. For each item on Build Requests it calls
+`decide`, which reuses `check_approval` and `check_mapping`, so only an approver (stage Approved) or the requester or an approver
+(Mapping approved) moves a build on, and an edit to what the approval rests on stops it.
+
+| Stage | Decision |
+|---|---|
+| Approved, approval holds, no session recorded | `phase1`: lock by writing a dispatch marker in Cloud session, start a read-only session in the connector row's environment |
+| Phase 1 ready | wait for the requester |
+| Mapping approved, mapping holds, Phase 1 report present | `phase2`: lock by setting Building, start the build session |
+| Building, or a dispatch marker present | wait |
+| Anything that fails a check | `flag`, posted to Slack once a day, never acted on |
+
+The session is started with `create_trigger` (a one-shot, new session on fire) in the environment named on the connector row. Its
+prompt is fixed text plus the item id and the client name; the scope, the email and everything in the client's account are data it
+reads itself. At most one dispatch per run. `build-runner-mode.json` ships as `shadow` (decide and report, dispatch nothing); Chris
+Upton sets it to `live`.
+
+The client token is admin-level, so monday cannot confine a build to its scope. `build_runner.py guard` is the replacement: a phase 2
+session may write only to board ids the request's scope names or the requester approved in the Phase 1 report, and the prompt
+requires the check before every write. It is a rule the session follows, not a wall; the read-back after each write and the activity
+log under the service account are what would show a breach.
+
 ## Not built yet
 
-- The runner that polls for Approved items, starts the build session in the client's environment and writes phases 1 and 2.
 - Notifications other than `received` are text only: nothing sends them yet.
-- Writing the verified values and the Active status to a row, and re-verifying on a schedule: the rules are in `build_connectors.py`, the
-  runner step that calls them is not.
+- Re-verifying a connector on a schedule (the first verification was run by hand): the rules are in `build_connectors.py`.
+- The scheduled runner task itself: the prompt and rules exist, the task is not created, and the first live run needs a throwaway request.
+- Stale detection for a dispatched session that never finished.
 - The directory record for cloud-held connectors in the Wisely MCP connector skill.
