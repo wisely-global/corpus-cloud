@@ -127,8 +127,8 @@ class Mode(unittest.TestCase):
             self.assertEqual(rn.mode(p), want)
         self.assertEqual(rn.mode(os.path.join(d, "missing.json")), "shadow")
 
-    def test_the_shipped_file_is_shadow(self):
-        self.assertEqual(rn.mode(), "shadow")
+    def test_the_shipped_file_is_a_valid_mode(self):
+        self.assertIn(rn.mode(), ("shadow", "live"))
 
 
 if __name__ == "__main__":

@@ -1,1 +1,1 @@
-{"mode": "shadow", "_note": "shadow: the runner decides and reports to Slack but starts no session and writes nothing to the board. live: it dispatches. Chris Upton changes this."}
+{"mode": "live", "_note": "shadow: the runner decides and reports but starts no session and writes nothing to the board. live: it dispatches. Chris Upton changes this. Set live 2026-12-15 at the owner's request."}
