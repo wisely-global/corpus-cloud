@@ -67,8 +67,8 @@ def out(obj, code=0):
     sys.exit(code)
 
 
-def sh(cmd, check=False):
-    p = subprocess.run(cmd, capture_output=True, text=True)
+def sh(cmd, check=False, timeout=None):
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     if check and p.returncode != 0:
         raise RuntimeError("%s failed (%d): %s" % (cmd[1] if len(cmd) > 1 else cmd[0], p.returncode, (p.stderr or p.stdout).strip()[-500:]))
     return p
@@ -86,12 +86,34 @@ def jpy(script, args):
         return p.returncode, {"raw": (p.stdout + p.stderr).strip()[-500:]}
 
 
-def rclone(args):
+def rclone(args, timeout=None):
     b = os.environ.get("RCLONE_BIN") or shutil.which("rclone") or os.path.expanduser("~/.local/bin/rclone")
     cmd = [b] + args
     if os.environ.get("RCLONE_CONFIG"):
         cmd += ["--config", os.environ["RCLONE_CONFIG"]]
-    return sh(cmd)
+    return sh(cmd, timeout=timeout)
+
+
+RCLONE_ATTEMPTS = int(os.environ.get("CORPUS_RCLONE_ATTEMPTS", "2"))
+RCLONE_BACKOFF = (5, 15)
+
+
+def rclone_retry(args, timeout, attempts=None):
+    """rclone with a per-call timeout (the child is killed when it stalls) and a retry. A non-zero exit or a timeout
+    is a failed attempt; after the last one raises RuntimeError. Returns the CompletedProcess of the first success."""
+    attempts = attempts or RCLONE_ATTEMPTS
+    last = ""
+    for i in range(attempts):
+        try:
+            p = rclone(args, timeout=timeout)
+            if p.returncode == 0:
+                return p
+            last = "exit %d: %s" % (p.returncode, (p.stderr or p.stdout or "").strip()[-300:])
+        except subprocess.TimeoutExpired:
+            last = "no result after %ds (killed)" % timeout
+        if i < attempts - 1:
+            time.sleep(RCLONE_BACKOFF[min(i, len(RCLONE_BACKOFF) - 1)])
+    raise RuntimeError("rclone %s failed after %d attempts: %s" % (args[0], attempts, last))
 
 
 def kb_titles(client):
@@ -231,10 +253,13 @@ def nightly_activity(ids, days=90):
         name = r.get("folder_name")
         if not name or name not in ids:
             return None
-        p = subprocess.run([os.environ.get("RCLONE_BIN") or shutil.which("rclone") or os.path.expanduser("~/.local/bin/rclone"),
-                            "cat", "clients:%s/%s/source-manifest.json" % (name, KB)] +
-                           (["--config", os.environ["RCLONE_CONFIG"]] if os.environ.get("RCLONE_CONFIG") else []),
-                           capture_output=True, text=True)
+        try:
+            p = subprocess.run([os.environ.get("RCLONE_BIN") or shutil.which("rclone") or os.path.expanduser("~/.local/bin/rclone"),
+                                "cat", "clients:%s/%s/source-manifest.json" % (name, KB)] +
+                               (["--config", os.environ["RCLONE_CONFIG"]] if os.environ.get("RCLONE_CONFIG") else []),
+                               capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            return None     # stalled: not an activity candidate tonight
         if p.returncode != 0:
             return None
         try:
@@ -347,22 +372,33 @@ def compute_no_corpus(ids, files, dirs):
             for n, fid in ids.items() if n not in has_kb and n not in has_shadow}
 
 
+DISCOVER_NEXT = "use the skill's connector route (unattended.md step 2) and record an unreachable event"
+
+
 def cmd_discover(a):
     s = state()
     since = parse_iso(s["since"])
-    top = json.loads(rclone(["lsjson", "clients:", "--dirs-only", "--no-modtime", "--no-mimetype"]).stdout)
+    try:
+        top = json.loads(rclone_retry(["lsjson", "clients:", "--dirs-only", "--no-modtime", "--no-mimetype"], 30).stdout)
+    except RuntimeError as e:
+        out({"ok": False, "error": "discover: %s" % e, "next": DISCOVER_NEXT}, 3)
     ids, dup_folders = split_top_folders(top)
     save("dup_folders.json", dup_folders)       # read by stages-from-board to build the conflict cards
     # ONE whole-drive file listing straight from the Drive API (not the mount). It yields the files changed
     # since the last run and the pending syncs (client/KB/pending-*.json), which are old files, so no age filter.
     # Corpus subfolders (archive, session-logs, undo...) are not listed at all.
-    p = rclone(["lsjson", "clients:", "-R", "--fast-list", "--files-only", "--no-mimetype",
-                "--filter", "- **/%s/*/**" % KB, "--filter", "- **/%s (shadow)/**" % KB, "--filter", "+ **"])
+    # Both listings run here, in one try block, each with a timeout and one retry (worst case (30+170+60)x2 + backoff < 600 s).
+    try:
+        p = rclone_retry(["lsjson", "clients:", "-R", "--fast-list", "--files-only", "--no-mimetype",
+                          "--filter", "- **/%s/*/**" % KB, "--filter", "- **/%s (shadow)/**" % KB, "--filter", "+ **"], 170)
+        dirs2_p = rclone_retry(["lsjson", "clients:", "-R", "--dirs-only", "--max-depth", "2", "--no-modtime", "--no-mimetype"], 60)
+    except RuntimeError as e:
+        out({"ok": False, "error": "discover: %s" % e, "next": DISCOVER_NEXT}, 3)
     listing = json.loads(p.stdout or "[]")
     changed = [e for e in listing if KB not in e["Path"].split("/")[:-1]]
     pend = [e for e in listing if len(e["Path"].split("/")) == 3 and e["Path"].split("/")[1] == KB]
     # Every client folder that holds files and has no corpus (nor a shadow build in progress): `R build-requests` files a build for it.
-    dirs2 = json.loads(rclone(["lsjson", "clients:", "-R", "--dirs-only", "--max-depth", "2", "--no-modtime", "--no-mimetype"]).stdout or "[]")
+    dirs2 = json.loads(dirs2_p.stdout or "[]")
     save("no_corpus.json", compute_no_corpus(ids, changed, dirs2))
     changes, byc = [], {}
     for e in changed:
