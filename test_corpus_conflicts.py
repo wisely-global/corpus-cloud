@@ -122,6 +122,17 @@ class State(unittest.TestCase):
         for needle in ("CONFLICT: Serko", "What conflicts:", "The facts:", "What it blocks:", "What we need from you:", "If they are the same organisation", "After you act:", "open since 2026-11-28"):
             self.assertIn(needle, text)
 
+    def test_brief_is_one_line_per_conflict_and_leaves_out_the_facts(self):
+        c = cc.card_duplicate_accounts(cc.duplicate_accounts(cc.parse_items(SERKO))[0], FACTS, {})
+        c["first_seen"] = "2026-11-28"
+        lines = [l for l in cc.render_brief([c, dict(c, client="Other")]) if l]
+        self.assertEqual(len([l for l in lines if l.startswith("CONFLICT:")]), 2)
+        text = "\n".join(lines)
+        for needle in ("CONFLICT: Serko", "open since 2026-11-28", c["question"], "daily summary"):
+            self.assertIn(needle, text)
+        self.assertNotIn("The facts:", text)
+        self.assertEqual(cc.render_brief([]), [])
+
     def test_folder_facts_count_the_whole_tree_not_just_the_top_level(self):
         f = cc.folder_facts([{"Path": "Commercials", "IsDir": True}, {"Path": "Commercials/proposal.pdf", "IsDir": False, "ModTime": "2025-07-09T01:00:00Z"},
                              {"Path": "Commercials/deep", "IsDir": True}, {"Path": "Commercials/deep/a.docx", "IsDir": False, "ModTime": "2025-05-23T00:00:00Z"}])

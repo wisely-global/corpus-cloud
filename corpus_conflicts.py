@@ -209,6 +209,18 @@ def merge_first_seen(old, new, today):
     return new
 
 
+def render_brief(cards, owner="Chris Upton"):
+    """One line per conflict, for the error emails: the full card goes out once a day in the summary."""
+    lines = []
+    for c in cards:
+        lines.append("CONFLICT: %s  [%s]  owner: %s  (open since %s): %s  Blocks: %s" % (
+            c["client"], c["kind"], owner, c.get("first_seen", "?"), c["question"], " ".join(c["blocks"])))
+    if lines:
+        lines.append("(Full cards with the facts and the fix are in the daily summary email.)")
+        lines.append("")
+    return lines
+
+
 def render(cards, owner="Chris Upton"):
     lines = []
     for c in cards:
