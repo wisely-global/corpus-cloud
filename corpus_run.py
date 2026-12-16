@@ -19,7 +19,7 @@ This tool does the repeated mechanical parts, in the order a run needs them, and
   demote CLIENT [--file F]   nightly only: demote an over-budget current-state.md or now.md (handles the undo copies)
   record-swept CLIENT        record a client as swept (builds the --file list from the undo folder)
   wrap CLIENT                after a client's writes: maintenance, brief.json, company index
-  advise [--run ID|--hours N] a plain-text "how to resolve" block (owner, what it means, commands) for the emails
+  advise [--run ID|--hours N] [--conflicts brief|full] a plain-text "how to resolve" block (owner, what it means, commands) for the emails
   manifest-fill CLIENT [--apply]  fill title/location/modifiedTime on a client's Drive manifest rows from Drive (dry run by default)
   finish [--no-push]         finish the record, fold the tidy queue, push everything to Drive
 
@@ -1694,7 +1694,8 @@ def cmd_advise(a):
         lines += ["How to resolve", FIX_VIA, ""]
     if cards:
         lines += ["Conflicts that need a person (each is a real disagreement; the run has not chosen):", ""]
-        lines += cc.render(cards, _owner_for("default"))
+        brief = (getattr(a, "conflicts", None) or ("brief" if a.run else "full")) == "brief"
+        lines += (cc.render_brief if brief else cc.render)(cards, _owner_for("default"))
     if items:
         for (client, why), run in sorted(items.items()):
             meaning, cmds = ADVICE.get(why, ("See the run record for the reason.", ['/tidy "{c}"']))
@@ -1936,7 +1937,7 @@ def main():
     p = sp.add_parser("record-swept"); p.add_argument("client"); p.add_argument("--sources", default="drive")
     p.add_argument("--board", default="not-needed", choices=["ok", "failed", "skipped", "not-needed"]); p.set_defaults(f=cmd_record_swept)
     p = sp.add_parser("wrap"); p.add_argument("client"); p.add_argument("--item-id"); p.set_defaults(f=cmd_wrap)
-    p = sp.add_parser("advise"); p.add_argument("--run"); p.add_argument("--hours", type=float, default=24); p.set_defaults(f=cmd_advise)
+    p = sp.add_parser("advise"); p.add_argument("--run"); p.add_argument("--conflicts", choices=("brief", "full"), help="conflict cards: one line each (default with --run, for error emails) or in full (default otherwise, for the daily summary)"); p.add_argument("--hours", type=float, default=24); p.set_defaults(f=cmd_advise)
     p = sp.add_parser("build-requests"); p.add_argument("--cap", type=int, default=BUILD_REQUEST_CAP); p.set_defaults(f=cmd_build_requests)
     p = sp.add_parser("merge-folders"); p.add_argument("--file", required=True); p.add_argument("--apply", action="store_true"); p.set_defaults(f=cmd_merge_folders)
     p = sp.add_parser("queue-reconcile"); p.add_argument("--dry-run", action="store_true"); p.add_argument("--board-file", help="a saved get_board_items_page read of the Accounts board: closes stage-unknown rows for clients it gives a stage"); p.set_defaults(f=cmd_queue_reconcile)

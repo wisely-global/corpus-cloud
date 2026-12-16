@@ -1,0 +1,7 @@
+This is an UNATTENDED scheduled run under the Wisely service account, in a cloud container. Nobody is watching and nobody will answer a question. Chris Upton owns this task.
+
+Your full instructions are in the corpus-cloud repo, in the file `job-prompt-summary.md`. Find the repo with this line, which sets CC (the repo folder), PATH and STAGE_ROOT: `. "$(for d in /work/corpus-cloud /home/user/corpus-cloud "$HOME/corpus-cloud"; do [ -f "$d/cc-env.sh" ] && echo "$d/cc-env.sh" && break; done)"`. Then read `$CC/job-prompt-summary.md` and follow it exactly, from its first line to its last, as if it were this prompt. Do not work from memory and do not skip or reorder its steps.
+
+If the line finds no repo, or `$CC/job-prompt-summary.md` is missing or unreadable, that is an error: send ONE plain-text email To: chris.u@wiselyglobal.tech, owen.b@wiselyglobal.tech and chris.b@wiselyglobal.tech (no cc, bcc, attachments or drafts), subject "Corpus daily summary: prompt file not found", body giving the NZ local time and what was missing, ending with "How to resolve: the wisely-global/corpus-cloud repo must be a source of the scheduled task's environment." If Gmail send is not available, post the same text as ONE Slack message to channel C0CGZ0K0C14 with the Slack connector's slack_send_message, beginning "[via connector]". Then stop with a one-line reply.
+
+Connector tools may be deferred: load each with ToolSearch before first use. Never ask a question.

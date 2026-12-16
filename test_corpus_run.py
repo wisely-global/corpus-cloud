@@ -1230,6 +1230,11 @@ class BeginGuard(unittest.TestCase):
             self.assertIn("cc-env.sh", text, stub)
             self.assertTrue(os.path.exists(os.path.join(here, real)), real)
             self.assertNotIn("R discover", text, stub)  # the steps live in the job prompt only
+        text = open(os.path.join(here, "scheduled-stub-summary.md")).read()
+        self.assertIn("$CC/job-prompt-summary.md", text)
+        self.assertTrue(os.path.exists(os.path.join(here, "job-prompt-summary.md")))
+        for f in ("job-prompt.md", "job-prompt-nightly.md"):
+            self.assertIn("R advise --run RUN_ID --conflicts brief", open(os.path.join(here, f)).read(), f)
 
 
 
