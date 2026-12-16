@@ -373,6 +373,38 @@ def compute_no_corpus(ids, files, dirs):
 
 
 DISCOVER_NEXT = "use the skill's connector route (unattended.md step 2) and record an unreachable event"
+DISCOVER_FAILED = "discover_failed.json"
+
+
+def discover_failed(s, err):
+    """A failed Drive listing means this run never looked at its window. Remember the window's start so `finish` can
+    leave the run state where it was: otherwise the record closes as complete, the next run asks only from this run's
+    start, and what changed in between is not seen until the nightly activity sweep."""
+    save(DISCOVER_FAILED, {"since": s["since"], "run_id": s["run_id"]})
+    out({"ok": False, "error": "discover: %s" % err, "next": DISCOVER_NEXT,
+         "since_kept": "finish will not move the since time forward, so the next run covers this window"}, 3)
+
+
+def keep_since_after_failed_discover():
+    """Called by finish once the record is closed. If this run's discover failed (and no later attempt worked), put the
+    run state's last_completed_run_start back to this run's `since`, so the next run's window starts where this one's did.
+    Returns the restored time, or None when nothing needed doing."""
+    f = load(DISCOVER_FAILED)
+    if not f:
+        return None
+    sp = os.path.join(runs_dir(), "corpus-run-state.json")
+    try:
+        st = json.load(open(sp))
+    except Exception:  # noqa: BLE001
+        return None
+    if st.get("last_completed_run_id") != f.get("run_id"):
+        return None                                     # the state was not moved by this run: leave it
+    st["last_completed_run_start"] = f["since"]
+    with open(sp + ".tmp", "w") as fh:
+        fh.write(json.dumps(st, indent=1, sort_keys=True) + "\n")
+    os.replace(sp + ".tmp", sp)
+    os.remove(os.path.join(work(), DISCOVER_FAILED))
+    return f["since"]
 
 
 def cmd_discover(a):
@@ -381,7 +413,7 @@ def cmd_discover(a):
     try:
         top = json.loads(rclone_retry(["lsjson", "clients:", "--dirs-only", "--no-modtime", "--no-mimetype"], 30).stdout)
     except RuntimeError as e:
-        out({"ok": False, "error": "discover: %s" % e, "next": DISCOVER_NEXT}, 3)
+        discover_failed(s, e)
     ids, dup_folders = split_top_folders(top)
     save("dup_folders.json", dup_folders)       # read by stages-from-board to build the conflict cards
     # ONE whole-drive file listing straight from the Drive API (not the mount). It yields the files changed
@@ -393,7 +425,9 @@ def cmd_discover(a):
                           "--filter", "- **/%s/*/**" % KB, "--filter", "- **/%s (shadow)/**" % KB, "--filter", "+ **"], 170)
         dirs2_p = rclone_retry(["lsjson", "clients:", "-R", "--dirs-only", "--max-depth", "2", "--no-modtime", "--no-mimetype"], 60)
     except RuntimeError as e:
-        out({"ok": False, "error": "discover: %s" % e, "next": DISCOVER_NEXT}, 3)
+        discover_failed(s, e)
+    if os.path.exists(os.path.join(work(), DISCOVER_FAILED)):
+        os.remove(os.path.join(work(), DISCOVER_FAILED))    # a retry within this run worked: the window is covered
     listing = json.loads(p.stdout or "[]")
     changed = [e for e in listing if KB not in e["Path"].split("/")[:-1]]
     pend = [e for e in listing if len(e["Path"].split("/")) == 3 and e["Path"].split("/")[1] == KB]
@@ -1812,9 +1846,12 @@ def cmd_finish(a):
         if "already" not in json.dumps(d).lower() or a.no_push:
             out({"ok": False, "error": "record finish failed", "detail": d}, 3)
         d = {}
+    kept = keep_since_after_failed_discover()
     jpy("unattended.py", ["tidy-queue", "--runs-dir", runs_dir()])
     update_pending_watch()
     res = {"ok": True, "reply": d.get("reply")}
+    if kept:
+        res["since_kept"] = kept        # discover failed this run: the next run still asks Drive from here
     if not a.no_push:
         p = stage(["push"])
         try:
