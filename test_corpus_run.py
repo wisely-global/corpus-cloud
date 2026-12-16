@@ -1238,6 +1238,57 @@ class BeginGuard(unittest.TestCase):
 
 
 
+class DiscoverFailureKeepsSince(unittest.TestCase):
+    """A run whose Drive listing failed must not move the run state's since time forward."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.mkdtemp()
+        os.environ["STAGE_ROOT"] = self.tmp
+        os.environ["CORPUS_WORK"] = os.path.join(self.tmp, "work")
+        os.makedirs(cr.runs_dir())
+        self.sp = os.path.join(cr.runs_dir(), "corpus-run-state.json")
+
+    def tearDown(self):
+        os.environ.pop("CORPUS_WORK", None)
+
+    def state(self, run_id, start):
+        json.dump({"last_completed_run_id": run_id, "last_completed_run_start": start}, open(self.sp, "w"))
+
+    def fail_discover(self):
+        import io, contextlib
+        json.dump({"run_id": "run-2", "since": "2026-12-16T06:12:00Z", "mode": "changed"}, open(os.path.join(cr.work(), "run.json"), "w"))
+        with mock.patch.object(cr, "rclone_retry", side_effect=RuntimeError("no result after 30s (killed)")), \
+                contextlib.redirect_stdout(io.StringIO()) as buf, self.assertRaises(SystemExit) as c:
+            cr.cmd_discover(None)
+        return c.exception.code, json.loads(buf.getvalue())
+
+    def test_a_failed_discover_exits_3_and_says_since_is_kept(self):
+        code, d = self.fail_discover()
+        self.assertEqual(code, 3)
+        self.assertIn("since_kept", d)
+        self.assertEqual(cr.load(cr.DISCOVER_FAILED)["since"], "2026-12-16T06:12:00Z")
+
+    def test_finish_puts_since_back_only_for_the_run_that_failed(self):
+        self.fail_discover()
+        self.state("run-2", "2026-12-16T07:12:00Z")           # record finish moved it to this run's start
+        self.assertEqual(cr.keep_since_after_failed_discover(), "2026-12-16T06:12:00Z")
+        self.assertEqual(json.load(open(self.sp))["last_completed_run_start"], "2026-12-16T06:12:00Z")
+        self.assertIsNone(cr.load(cr.DISCOVER_FAILED))
+        self.assertIsNone(cr.keep_since_after_failed_discover())    # idempotent
+
+    def test_a_state_this_run_did_not_move_is_left_alone(self):
+        self.fail_discover()
+        self.state("run-1", "2026-12-16T05:12:00Z")
+        self.assertIsNone(cr.keep_since_after_failed_discover())
+        self.assertEqual(json.load(open(self.sp))["last_completed_run_start"], "2026-12-16T05:12:00Z")
+
+    def test_no_failure_no_change(self):
+        self.state("run-2", "2026-12-16T07:12:00Z")
+        self.assertIsNone(cr.keep_since_after_failed_discover())
+        self.assertEqual(json.load(open(self.sp))["last_completed_run_start"], "2026-12-16T07:12:00Z")
+
+
 class ClosableKnownFailures(unittest.TestCase):
     def test_only_a_dry_run_hit_reopens_a_known_failure(self):
         from unittest import mock
