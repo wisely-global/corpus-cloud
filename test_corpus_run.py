@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for the pure helpers in corpus_run.py. Run: python3 test_corpus_run.py"""
 import json, os, sys, unittest
+from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import corpus_run as cr
 
@@ -126,7 +127,7 @@ class CarryOver(unittest.TestCase):
         from unittest import mock
         json.dump({"run_id": "r", "since": "2026-11-26T12:38:42Z", "mode": "changed"}, open(os.path.join(cr.work(), "run.json"), "w"))
         top = json.dumps([{"Name": "Box Hill", "ID": "1"}, {"Name": "Service Foods", "ID": "2"}, {"Name": "Other", "ID": "3"}])
-        def fake_rclone(args):
+        def fake_rclone(args, timeout=None):
             return subprocess.CompletedProcess(args, 0, top if "--dirs-only" in args else "[]", "")   # no Drive file changed
         with mock.patch.object(cr, "rclone", fake_rclone):
             try:
@@ -210,7 +211,7 @@ class DuplicateTopFolders(unittest.TestCase):
         json.dump({"run_id": "r", "since": "2026-11-26T12:38:42Z", "mode": "changed"}, open(os.path.join(cr.work(), "run.json"), "w"))
         listing = [{"Path": "Counties Manukau Sport/x.docx", "ID": "f1", "ModTime": "2026-11-27T01:00:00Z"},
                    {"Path": "Solo/y.docx", "ID": "f2", "ModTime": "2026-11-27T01:00:00Z"}]
-        def fake_rclone(args):
+        def fake_rclone(args, timeout=None):
             return subprocess.CompletedProcess(args, 0, json.dumps(self.TOP if "--dirs-only" in args else listing), "")
         recorded, events = [], []
         with mock.patch.object(cr, "rclone", fake_rclone), \
@@ -315,7 +316,7 @@ class IdleDuplicateFolder(unittest.TestCase):
         top = [{"Name": "Tegel Foods Ltd", "ID": "a1"}, {"Name": "Tegel Foods Ltd", "ID": "b2"}, {"Name": "Solo", "ID": "s1"}]
         listing = [{"Path": "Solo/y.docx", "ID": "f2", "ModTime": "2026-11-27T01:00:00Z"},
                    {"Path": "Tegel Foods Ltd/old.docx", "ID": "f3", "ModTime": "2026-01-01T00:00:00Z"}]
-        def fake_rclone(args):
+        def fake_rclone(args, timeout=None):
             return subprocess.CompletedProcess(args, 0, json.dumps(top if "--dirs-only" in args else listing), "")
         recorded, events = [], []
         with mock.patch.object(cr, "rclone", fake_rclone), \
@@ -1097,7 +1098,7 @@ class ManifestFillCmd(unittest.TestCase):
         open(mp, "w").write(before)
         calls = []
 
-        def fake_rclone(args):
+        def fake_rclone(args, timeout=None):
             calls.append(args)
             return mock.Mock(returncode=0, stdout=json.dumps(self.LISTING), stderr="")
         if in_run:
@@ -1241,6 +1242,55 @@ class ClosableKnownFailures(unittest.TestCase):
         for d in ({"applied": [], "failed": [{"id": "a-1"}]}, {"raw": "boom"}, {"already_applied": []}):
             with mock.patch.object(cr, "jpy", return_value=(1, d)):
                 self.assertEqual(cr.closable_known_failures("/kb"), [])
+
+class RcloneRetry(unittest.TestCase):
+    """rclone_retry kills a stalled call and retries it; a call that keeps failing raises."""
+
+    def test_hang_then_success(self):
+        import subprocess
+        ok = subprocess.CompletedProcess(["rclone"], 0, "[]", "")
+        calls = []
+
+        def fake(args, timeout=None):
+            calls.append(timeout)
+            if len(calls) == 1:
+                raise subprocess.TimeoutExpired(args, timeout)
+            return ok
+        with mock.patch.object(cr, "rclone", side_effect=fake), mock.patch.object(cr.time, "sleep") as sl:
+            self.assertIs(cr.rclone_retry(["lsjson", "clients:"], 30), ok)
+        self.assertEqual(calls, [30, 30])
+        sl.assert_called_once_with(cr.RCLONE_BACKOFF[0])
+
+    def test_all_attempts_hang(self):
+        import subprocess
+
+        def fake(args, timeout=None):
+            raise subprocess.TimeoutExpired(args, timeout)
+        with mock.patch.object(cr, "rclone", side_effect=fake) as rc, mock.patch.object(cr.time, "sleep") as sl:
+            with self.assertRaises(RuntimeError) as cm:
+                cr.rclone_retry(["lsjson", "clients:"], 30, attempts=2)
+        self.assertIn("2 attempts", str(cm.exception))
+        self.assertIn("killed", str(cm.exception))
+        self.assertEqual(rc.call_count, 2)
+        self.assertEqual(sl.call_count, 1)       # no sleep after the last attempt
+
+    def test_nonzero_exit_is_retried(self):
+        import subprocess
+        bad = subprocess.CompletedProcess(["rclone"], 1, "", "boom")
+        good = subprocess.CompletedProcess(["rclone"], 0, "[]", "")
+        with mock.patch.object(cr, "rclone", side_effect=[bad, good]) as rc, mock.patch.object(cr.time, "sleep"):
+            self.assertIs(cr.rclone_retry(["lsjson"], 30), good)
+        self.assertEqual(rc.call_count, 2)
+        with mock.patch.object(cr, "rclone", return_value=bad), mock.patch.object(cr.time, "sleep"):
+            with self.assertRaises(RuntimeError) as cm:
+                cr.rclone_retry(["lsjson"], 30, attempts=2)
+        self.assertIn("exit 1: boom", str(cm.exception))
+
+    def test_sh_timeout_really_kills(self):
+        import subprocess
+        with self.assertRaises(subprocess.TimeoutExpired):
+            cr.sh(["sleep", "20"], timeout=1)
+
 
 if __name__ == "__main__":
     unittest.main()
