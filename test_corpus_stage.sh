@@ -77,4 +77,13 @@ $S status | grep -q '"would_push": \[\]'; chk "status empty after a push" "[ \$?
 # no rclone config at all must be an error, never an empty Drive
 : > "$T/empty.conf"; RCLONE_CONFIG="$T/empty.conf" STAGE_ROOT="$T/mount-none" $S pull --fresh > "$T/o6"; rc6=$?
 chk "missing rclone config fails the pull" "[ $rc6 -eq 3 ] && grep -q 'not configured' $T/o6"
+# container-setup.sh: CORPUS_SETUP=skip exits 0 without touching rclone or Drive; unmarked environments stay strict
+CS_ENV="env -i HOME=$T/home PATH=/usr/bin:/bin"; mkdir -p "$T/home"
+$CS_ENV CORPUS_SETUP=skip bash container-setup.sh > "$T/o8" 2>&1; rc8=$?
+chk "CORPUS_SETUP=skip exits 0 and says so" "[ $rc8 -eq 0 ] && grep -q 'skipped' $T/o8"
+chk "skip installs nothing" "[ ! -e '$T/home/.local/bin/rclone' ]"
+$CS_ENV RCLONE_CONFIG="$T/empty.conf" PATH="$HOME/.local/bin:/usr/bin:/bin" bash container-setup.sh > "$T/o9" 2>&1; rc9=$?
+chk "unmarked environment without Drive config still fails (exit 3)" "[ $rc9 -eq 3 ]"
+$CS_ENV CORPUS_SETUP=no RCLONE_CONFIG="$T/empty.conf" PATH="$HOME/.local/bin:/usr/bin:/bin" bash container-setup.sh > "$T/o10" 2>&1; rc10=$?
+chk "only the exact value skip skips" "[ $rc10 -eq 3 ]"
 echo "== $([ $fail -eq 0 ] && echo ALL PASS || echo FAILURES)"; rm -rf "$T"; exit $fail

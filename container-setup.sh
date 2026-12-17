@@ -4,6 +4,10 @@
 # missing (pinned version, checksum verified) and checks the Drive remotes work. It never prints secrets.
 # Exit 0: ready. Exit 3: not ready, with the reason on stderr (the run treats that as an error).
 set -u
+# Environments that do no corpus work (the per-client Build environments, the dedicated build-runner environment)
+# carry the plain variable CORPUS_SETUP=skip and do not install rclone or touch Drive. The default is the strict
+# path below, so an environment nobody marked still fails loudly instead of silently skipping its Drive checks.
+if [ "${CORPUS_SETUP:-}" = "skip" ]; then echo "container-setup: skipped (CORPUS_SETUP=skip, not a corpus environment)"; exit 0; fi
 V="${RCLONE_VERSION:-v1.76.0}"
 BIN="$HOME/.local/bin"; mkdir -p "$BIN"; export PATH="$BIN:$PATH"
 fail() { echo "container-setup: $*" >&2; exit 3; }
