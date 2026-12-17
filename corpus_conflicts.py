@@ -77,6 +77,17 @@ def parse_items(raw_items, re_folder=None):
     return out
 
 
+# Accounts the owner has confirmed are separate organisations even though their names normalise to one key
+# (Anthem CL-0147 and Anthem Co CL-0201, confirmed separate clients 2026-12-17). Listed by Client ID: no card is raised
+# for a group whose items are all registered and all named in one of these sets.
+DISTINCT_CLIENTS = [{"CL-0147", "CL-0201"}]
+
+
+def _confirmed_distinct(group):
+    ids = {it.get("client_id") for it in group}
+    return None not in ids and "" not in ids and any(ids <= s for s in DISTINCT_CLIENTS)
+
+
 def duplicate_accounts(items):
     groups = {}
     for it in items:
@@ -85,7 +96,7 @@ def duplicate_accounts(items):
             continue
         if k:
             groups.setdefault(k, []).append(it)
-    return [g for g in groups.values() if len(g) > 1]
+    return [g for g in groups.values() if len(g) > 1 and not _confirmed_distinct(g)]
 
 
 def unknown_statuses(items, status_map=None):
