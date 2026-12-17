@@ -56,6 +56,14 @@ class Detect(unittest.TestCase):
         items = cc.parse_items([raw("5", "New item", None, None, None, "1A"), raw("6", "New item", None, None, None, "1A")])
         self.assertEqual(cc.duplicate_accounts(items), [])
 
+    def test_confirmed_separate_clients_raise_no_card(self):
+        a = {"name": "Anthem", "client_id": "CL-0147"}
+        b = {"name": "Anthem Co", "client_id": "CL-0201"}
+        self.assertEqual(cc.duplicate_accounts([a, b]), [])
+        # an unregistered look-alike is still a duplicate, and so is an unlisted pair
+        self.assertEqual(len(cc.duplicate_accounts([a, b, {"name": "Anthem Ltd", "client_id": None}])), 1)
+        self.assertEqual(len(cc.duplicate_accounts([a, {"name": "Anthem Co", "client_id": "CL-9999"}])), 1)
+
 
 class Cards(unittest.TestCase):
     def serko_card(self):
