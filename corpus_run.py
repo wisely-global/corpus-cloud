@@ -419,10 +419,10 @@ def cmd_discover(a):
     # ONE whole-drive file listing straight from the Drive API (not the mount). It yields the files changed
     # since the last run and the pending syncs (client/KB/pending-*.json), which are old files, so no age filter.
     # Corpus subfolders (archive, session-logs, undo...) are not listed at all.
-    # Both listings run here, in one try block, each with a timeout and one retry (worst case (30+170+60)x2 + backoff < 600 s).
+    # Both listings run here, in one try block, each with a timeout and one retry (worst case (30+190+60)x2 + backoff = 575 s < 600 s).
     try:
         p = rclone_retry(["lsjson", "clients:", "-R", "--fast-list", "--files-only", "--no-mimetype",
-                          "--filter", "- **/%s/*/**" % KB, "--filter", "- **/%s (shadow)/**" % KB, "--filter", "+ **"], 170)
+                          "--filter", "- **/%s/*/**" % KB, "--filter", "- **/%s (shadow)/**" % KB, "--filter", "+ **"], 190)
         dirs2_p = rclone_retry(["lsjson", "clients:", "-R", "--dirs-only", "--max-depth", "2", "--no-modtime", "--no-mimetype"], 60)
     except RuntimeError as e:
         discover_failed(s, e)
