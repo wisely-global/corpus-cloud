@@ -85,5 +85,69 @@ class Api(unittest.TestCase):
             da.DriveApi("D", Fake())._auth()
 
 
+
+class Listing(unittest.TestCase):
+    """list_drive: one flat paged query for the whole drive; a failed page is asked for again."""
+    def setUp(self):
+        os.environ["GDRIVE_SA_JSON"] = json.dumps({"client_email": "sa@x", "private_key": pem(), "token_uri": "https://oauth2.example/token"})
+        os.environ.pop("GDRIVE_SA_JSON_B64", None)
+
+    def opener(self, script):
+        """script: one entry per Drive request, a dict to answer with or an exception to raise."""
+        calls = []
+
+        def urlopen(req):
+            if "token" in req.full_url:
+                return Resp({"access_token": "t", "expires_in": 3000})
+            calls.append(req.full_url)
+            r = script[len(calls) - 1]
+            if isinstance(r, Exception):
+                raise r
+            return Resp(r)
+        return urlopen, calls
+
+    def test_pages_are_followed_and_the_query_is_the_whole_drive(self):
+        o, calls = self.opener([{"files": [{"id": "a"}], "nextPageToken": "T2"}, {"files": [{"id": "b"}]}])
+        self.assertEqual(da.DriveApi("DRIVE", o).list_drive(), [{"id": "a"}, {"id": "b"}])
+        self.assertIn("corpora=drive&driveId=DRIVE", calls[0])
+        self.assertIn(urllib.parse.quote("trashed = false"), calls[0])
+        self.assertIn("shortcutDetails", urllib.parse.unquote(calls[0]))
+        self.assertNotIn("pageToken", calls[0])
+        self.assertIn("pageToken=T2", calls[1])
+
+    def test_a_failed_page_is_retried_from_the_same_token(self):
+        import urllib.error
+        err = urllib.error.HTTPError("u", 500, "x", {}, io.BytesIO(b""))
+        o, calls = self.opener([{"files": [{"id": "a"}], "nextPageToken": "T2"}, err, TimeoutError("stalled"), {"files": [{"id": "b"}]}])
+        slept = []
+        self.assertEqual(len(da.DriveApi("DRIVE", o).list_drive(sleep=slept.append)), 2)
+        self.assertEqual(len(calls), 4)
+        self.assertTrue(all("pageToken=T2" in c for c in calls[1:]))
+        self.assertEqual(slept, [2, 4])
+
+    def test_a_page_that_keeps_failing_raises(self):
+        o, calls = self.opener([TimeoutError("stalled")] * 3)
+        with self.assertRaises(RuntimeError) as c:
+            da.DriveApi("DRIVE", o).list_drive(sleep=lambda s: None)
+        self.assertIn("after 3 attempts", str(c.exception))
+
+    def test_past_the_deadline_it_stops(self):
+        o, calls = self.opener([{"files": [{"id": "a"}], "nextPageToken": "T2"}])
+        with self.assertRaises(RuntimeError) as c:
+            da.DriveApi("DRIVE", o).list_drive(deadline=0)
+        self.assertIn("not finished in time", str(c.exception))
+        self.assertEqual(calls, [])
+
+    def test_get_listed_gives_none_for_a_missing_or_binned_target(self):
+        import urllib.error
+        o, _ = self.opener([urllib.error.HTTPError("u", 404, "x", {}, io.BytesIO(b"")), {"id": "t", "trashed": True}, {"id": "t", "name": "n"},
+                            urllib.error.HTTPError("u", 500, "x", {}, io.BytesIO(b""))])
+        api = da.DriveApi("DRIVE", o)
+        self.assertIsNone(api.get_listed("t"))
+        self.assertIsNone(api.get_listed("t"))
+        self.assertEqual(api.get_listed("t")["name"], "n")
+        with self.assertRaises(RuntimeError):
+            api.get_listed("t")
+
 if __name__ == "__main__":
     unittest.main()
