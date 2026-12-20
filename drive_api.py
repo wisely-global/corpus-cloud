@@ -15,6 +15,7 @@ SCOPE = "https://www.googleapis.com/auth/drive"
 API = "https://www.googleapis.com/drive/v3/files"
 FOLDER = "application/vnd.google-apps.folder"
 FIELDS = "id,name,trashed,parents,mimeType,md5Checksum,size"
+LIST_FIELDS = "id,name,parents,mimeType,modifiedTime,size,shortcutDetails"
 
 
 def _key():
@@ -122,3 +123,41 @@ class DriveApi:
                 fid = self._call("POST", "%s?supportsAllDrives=true&fields=id" % API, {"name": name, "mimeType": FOLDER, "parents": [parent]})["id"]
             parent = fid
         return parent
+
+    def list_drive(self, deadline=None, attempts=3, sleep=time.sleep):
+        """Every item on the shared drive that is not in the bin, as one flat paged query (files and folders, each with
+        its parents, so the caller rebuilds the paths). The number of requests depends only on the number of items
+        (a few hundred per page), never on the folder tree. A page that fails or stalls is asked for again; after
+        `attempts` failures of one page, or once `deadline` (a time.time() value) has passed, raises RuntimeError."""
+        items, token = [], None
+        while True:
+            url = "%s?q=%s&corpora=drive&driveId=%s&supportsAllDrives=true&includeItemsFromAllDrives=true&pageSize=1000&fields=%s" % (
+                API, urllib.parse.quote("trashed = false"), urllib.parse.quote(self.drive_id),
+                urllib.parse.quote("nextPageToken,files(%s)" % LIST_FIELDS))
+            if token:
+                url += "&pageToken=" + urllib.parse.quote(token)
+            for i in range(attempts):
+                if deadline is not None and time.time() > deadline:
+                    raise RuntimeError("Drive listing not finished in time (%d items so far)" % len(items))
+                try:
+                    page = self._call("GET", url)
+                    break
+                except (RuntimeError, OSError) as e:        # an HTTP error, or a stalled or dropped connection
+                    if i == attempts - 1:
+                        raise RuntimeError("Drive listing failed after %d attempts at one page: %s" % (attempts, e))
+                    sleep(2 * (i + 1))
+            items += page.get("files", [])
+            token = page.get("nextPageToken")
+            if not token:
+                return items
+
+    def get_listed(self, fid):
+        """One file with the fields list_drive gives, or None when it is gone or this account cannot see it
+        (a shortcut whose target was deleted, or lives where the service account has no access)."""
+        try:
+            f = self._call("GET", "%s/%s?supportsAllDrives=true&fields=%s" % (API, urllib.parse.quote(fid), urllib.parse.quote(LIST_FIELDS + ",trashed")))
+        except RuntimeError as e:
+            if "(HTTP 404)" in str(e) or "(HTTP 403)" in str(e):
+                return None
+            raise
+        return None if f.get("trashed") else f

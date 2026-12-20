@@ -372,6 +372,115 @@ def compute_no_corpus(ids, files, dirs):
             for n, fid in ids.items() if n not in has_kb and n not in has_shadow}
 
 
+FOLDER_MIME = "application/vnd.google-apps.folder"
+SHORTCUT_MIME = "application/vnd.google-apps.shortcut"
+# Native Google files are listed under the name rclone gives them (its default export formats), so titles stay what
+# every earlier run recorded. Other Google types (forms, sites, vids...) have no export and were never listed.
+EXPORT_EXT = {"application/vnd.google-apps.document": ".docx", "application/vnd.google-apps.spreadsheet": ".xlsx",
+              "application/vnd.google-apps.presentation": ".pptx", "application/vnd.google-apps.drawing": ".svg"}
+DRIVE_LIST_SECONDS = int(os.environ.get("CORPUS_DRIVE_LIST_SECONDS", "300"))
+
+
+def drive_entries(items, drive_id, resolve=None):
+    """Turn a flat Drive listing (drive_api.list_drive) into the shapes discover works with, the same ones
+    `rclone lsjson` gave: (top, files, dirs2, skipped).
+      top     [{Name, ID}] the top-level folders
+      files   [{Path, Name, ID, ModTime, Size}] every file outside a corpus subfolder (KB/x/...) and outside a shadow corpus
+      dirs2   [{Path}] folders one and two levels down
+      skipped {"dangling_shortcuts": [paths], "folder_shortcuts": [paths]}   (maintainer information)
+    A shortcut to a file is listed as rclone lists it: at the shortcut's place and name, with the target's modified
+    time and the target's id (rclone gave "target<TAB>shortcut" as the id, which no Drive call accepts; the target id
+    alone is what the callers need). `resolve(target_id)` fetches a target that is not on this drive; None means it is
+    gone or out of reach, a dangling shortcut, which is listed as the shortcut itself and named in `skipped`.
+    A shortcut to a folder is not followed (rclone would list inside it; the drive has none)."""
+    by = {x["id"]: x for x in items}
+    cache = {}
+
+    def parts_of(x):
+        if x["id"] in cache:
+            return cache[x["id"]]
+        chain, cur, seen = [], x, set()
+        while True:
+            chain.append(cur["name"].replace("/", "\uff0f"))       # rclone's stand-in for a slash in a name
+            seen.add(cur["id"])
+            parent = (cur.get("parents") or [None])[0]
+            if parent == drive_id:
+                res = list(reversed(chain))
+                break
+            if parent not in by or parent in seen:
+                res = None                                          # not attached to the drive root: unreachable by path
+                break
+            cur = by[parent]
+            if cur["id"] in cache:
+                res = cache[cur["id"]] and cache[cur["id"]] + list(reversed(chain))
+                break
+        cache[x["id"]] = res
+        return res
+
+    top, files, dirs2, skipped = [], [], [], {"dangling_shortcuts": [], "folder_shortcuts": []}
+    for x in items:
+        parts = parts_of(x)
+        if not parts:
+            continue
+        mime = x.get("mimeType", "")
+        if mime == FOLDER_MIME:
+            if len(parts) == 1:
+                top.append({"Name": parts[0], "ID": x["id"]})
+            if len(parts) <= 2:
+                dirs2.append({"Path": "/".join(parts)})
+            continue
+        d = parts[:-1]
+        if KB in d[:-1] or (KB + " (shadow)") in d:
+            continue
+        src = x
+        if mime == SHORTCUT_MIME:
+            det = x.get("shortcutDetails") or {}
+            if det.get("targetMimeType") == FOLDER_MIME:
+                skipped["folder_shortcuts"].append("/".join(parts))
+                continue
+            tid = det.get("targetId")
+            src = by.get(tid) or (resolve(tid) if resolve and tid else None)
+            if not src:
+                skipped["dangling_shortcuts"].append("/".join(parts))
+                src, mime = x, ""                                   # listed as the shortcut itself, as rclone does
+            else:
+                mime = src.get("mimeType", "")
+        if mime.startswith("application/vnd.google-apps."):
+            if mime not in EXPORT_EXT:
+                continue
+            parts = parts[:-1] + [parts[-1] + EXPORT_EXT[mime]]
+        files.append({"Path": "/".join(parts), "Name": parts[-1], "ID": src["id"], "ModTime": src.get("modifiedTime") or "",
+                      "Size": int(src["size"]) if mime not in EXPORT_EXT and src.get("size") is not None else -1})
+    return top, files, dirs2, skipped
+
+
+def rclone_listings():
+    """The old route, kept only for an environment that has rclone remotes but no service-account key in its variables."""
+    top = json.loads(rclone_retry(["lsjson", "clients:", "--dirs-only", "--no-modtime", "--no-mimetype"], 30).stdout)
+    p = rclone_retry(["lsjson", "clients:", "-R", "--fast-list", "--files-only", "--no-mimetype",
+                      "--filter", "- **/%s/*/**" % KB, "--filter", "- **/%s (shadow)/**" % KB, "--filter", "+ **"], 190)
+    d = rclone_retry(["lsjson", "clients:", "-R", "--dirs-only", "--max-depth", "2", "--no-modtime", "--no-mimetype"], 60)
+    return top, json.loads(p.stdout or "[]"), json.loads(d.stdout or "[]"), {}
+
+
+def drive_listings():
+    """(top, files, dirs2, skipped) for the Clients drive; raises RuntimeError when no listing could be had.
+
+    One flat Drive API query, not `rclone lsjson -R --fast-list`. rclone asks for 50 folders' children per request and,
+    when one such request comes back empty, takes it for a Drive bug and lists every remaining folder one request at a
+    time. On this drive more than a quarter of the folders are empty, so that happened on every listing, and the same
+    unchanged drive took anywhere from 37 s to over 7 minutes: the "discover timed out twice" runs of Dec 2026. The flat
+    query costs about 65 requests and a minute whatever the folder tree looks like, and is cut off after
+    DRIVE_LIST_SECONDS (300 s), inside the job prompts' 600 s command timeout."""
+    if not (os.environ.get("GDRIVE_SA_JSON_B64") or os.environ.get("GDRIVE_SA_JSON")) or not os.environ.get("CLIENTS_DRIVE_ID"):
+        return rclone_listings()
+    import drive_api
+    api = drive_api.DriveApi()
+    items = api.list_drive(deadline=time.time() + DRIVE_LIST_SECONDS)
+    return drive_entries(items, api.drive_id, api.get_listed)
+
+
+
 DISCOVER_NEXT = "use the skill's connector route (unattended.md step 2) and record an unreachable event"
 DISCOVER_FAILED = "discover_failed.json"
 
@@ -410,29 +519,20 @@ def keep_since_after_failed_discover():
 def cmd_discover(a):
     s = state()
     since = parse_iso(s["since"])
+    # The three listings discover needs (top-level folders, every file outside the corpus subfolders, the client folders'
+    # subfolders) come from ONE flat Drive API query. It yields the files changed since the last run and the pending
+    # syncs (client/KB/pending-*.json), which are old files, so no age filter. See drive_listings for why not rclone.
     try:
-        top = json.loads(rclone_retry(["lsjson", "clients:", "--dirs-only", "--no-modtime", "--no-mimetype"], 30).stdout)
+        top, listing, dirs2, skipped = drive_listings()
     except RuntimeError as e:
         discover_failed(s, e)
     ids, dup_folders = split_top_folders(top)
     save("dup_folders.json", dup_folders)       # read by stages-from-board to build the conflict cards
-    # ONE whole-drive file listing straight from the Drive API (not the mount). It yields the files changed
-    # since the last run and the pending syncs (client/KB/pending-*.json), which are old files, so no age filter.
-    # Corpus subfolders (archive, session-logs, undo...) are not listed at all.
-    # Both listings run here, in one try block, each with a timeout and one retry (worst case (30+190+60)x2 + backoff = 575 s < 600 s).
-    try:
-        p = rclone_retry(["lsjson", "clients:", "-R", "--fast-list", "--files-only", "--no-mimetype",
-                          "--filter", "- **/%s/*/**" % KB, "--filter", "- **/%s (shadow)/**" % KB, "--filter", "+ **"], 190)
-        dirs2_p = rclone_retry(["lsjson", "clients:", "-R", "--dirs-only", "--max-depth", "2", "--no-modtime", "--no-mimetype"], 60)
-    except RuntimeError as e:
-        discover_failed(s, e)
     if os.path.exists(os.path.join(work(), DISCOVER_FAILED)):
         os.remove(os.path.join(work(), DISCOVER_FAILED))    # a retry within this run worked: the window is covered
-    listing = json.loads(p.stdout or "[]")
     changed = [e for e in listing if KB not in e["Path"].split("/")[:-1]]
     pend = [e for e in listing if len(e["Path"].split("/")) == 3 and e["Path"].split("/")[1] == KB]
     # Every client folder that holds files and has no corpus (nor a shadow build in progress): `R build-requests` files a build for it.
-    dirs2 = json.loads(dirs2_p.stdout or "[]")
     save("no_corpus.json", compute_no_corpus(ids, changed, dirs2))
     changes, byc = [], {}
     for e in changed:
@@ -477,9 +577,9 @@ def cmd_discover(a):
     save("changes.json", changes)
     save("candidates.json", {c: dict(v, folder_id=ids[c]) for c, v in byc.items()})
     npend = sum(len(v["pending"]) for v in byc.values())
-    event("source", "drive (Drive API listing via rclone): %d files since last run, %d pending syncs" % (len(changes), npend))
+    event("source", "drive (Drive API listing): %d files since last run, %d pending syncs" % (len(changes), npend))
     out({"ok": True, "mode": s.get("mode"), "files_changed": len(changes), "since": s["since"], "active_clients_90d": len(activity),
-         "duplicate_folders": dup_folders or None,
+         "duplicate_folders": dup_folders or None, "shortcut_notes": {k: v for k, v in skipped.items() if v} or None,
          "clients": [{"folder_name": c, "folder_id": ids[c], "changed_files": v["changes"], "pending": v["pending"]} for c, v in sorted(byc.items())],
          "next": "look up each client's stage on the Accounts board (Account Status, Short name), write stages.json {folder_name: {short, stage}}, then run plan"})
 

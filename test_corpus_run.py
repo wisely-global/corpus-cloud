@@ -127,9 +127,7 @@ class CarryOver(unittest.TestCase):
         from unittest import mock
         json.dump({"run_id": "r", "since": "2026-11-26T12:38:42Z", "mode": "changed"}, open(os.path.join(cr.work(), "run.json"), "w"))
         top = json.dumps([{"Name": "Box Hill", "ID": "1"}, {"Name": "Service Foods", "ID": "2"}, {"Name": "Other", "ID": "3"}])
-        def fake_rclone(args, timeout=None):
-            return subprocess.CompletedProcess(args, 0, top if "--dirs-only" in args else "[]", "")   # no Drive file changed
-        with mock.patch.object(cr, "rclone", fake_rclone):
+        with mock.patch.object(cr, "drive_listings", lambda: (json.loads(top), [], [], {})):   # no Drive file changed
             try:
                 cr.cmd_discover(None)
             except SystemExit:
@@ -211,10 +209,8 @@ class DuplicateTopFolders(unittest.TestCase):
         json.dump({"run_id": "r", "since": "2026-11-26T12:38:42Z", "mode": "changed"}, open(os.path.join(cr.work(), "run.json"), "w"))
         listing = [{"Path": "Counties Manukau Sport/x.docx", "ID": "f1", "ModTime": "2026-11-27T01:00:00Z"},
                    {"Path": "Solo/y.docx", "ID": "f2", "ModTime": "2026-11-27T01:00:00Z"}]
-        def fake_rclone(args, timeout=None):
-            return subprocess.CompletedProcess(args, 0, json.dumps(self.TOP if "--dirs-only" in args else listing), "")
         recorded, events = [], []
-        with mock.patch.object(cr, "rclone", fake_rclone), \
+        with mock.patch.object(cr, "drive_listings", lambda: (self.TOP, listing, [], {})), \
              mock.patch.object(cr, "record_client", lambda *a, **k: recorded.append(a)), \
              mock.patch.object(cr, "event", lambda *a: events.append(a)):
             try:
@@ -316,10 +312,8 @@ class IdleDuplicateFolder(unittest.TestCase):
         top = [{"Name": "Tegel Foods Ltd", "ID": "a1"}, {"Name": "Tegel Foods Ltd", "ID": "b2"}, {"Name": "Solo", "ID": "s1"}]
         listing = [{"Path": "Solo/y.docx", "ID": "f2", "ModTime": "2026-11-27T01:00:00Z"},
                    {"Path": "Tegel Foods Ltd/old.docx", "ID": "f3", "ModTime": "2026-01-01T00:00:00Z"}]
-        def fake_rclone(args, timeout=None):
-            return subprocess.CompletedProcess(args, 0, json.dumps(top if "--dirs-only" in args else listing), "")
         recorded, events = [], []
-        with mock.patch.object(cr, "rclone", fake_rclone), \
+        with mock.patch.object(cr, "drive_listings", lambda: (top, listing, [], {})), \
              mock.patch.object(cr, "record_client", lambda *a, **k: recorded.append(a)), \
              mock.patch.object(cr, "event", lambda *a: events.append(a)):
             try:
@@ -1258,7 +1252,7 @@ class DiscoverFailureKeepsSince(unittest.TestCase):
     def fail_discover(self):
         import io, contextlib
         json.dump({"run_id": "run-2", "since": "2026-12-16T06:12:00Z", "mode": "changed"}, open(os.path.join(cr.work(), "run.json"), "w"))
-        with mock.patch.object(cr, "rclone_retry", side_effect=RuntimeError("no result after 30s (killed)")), \
+        with mock.patch.object(cr, "drive_listings", side_effect=RuntimeError("Drive listing not finished in time (0 items so far)")), \
                 contextlib.redirect_stdout(io.StringIO()) as buf, self.assertRaises(SystemExit) as c:
             cr.cmd_discover(None)
         return c.exception.code, json.loads(buf.getvalue())
@@ -1287,6 +1281,85 @@ class DiscoverFailureKeepsSince(unittest.TestCase):
         self.state("run-2", "2026-12-16T07:12:00Z")
         self.assertIsNone(cr.keep_since_after_failed_discover())
         self.assertEqual(json.load(open(self.sp))["last_completed_run_start"], "2026-12-16T07:12:00Z")
+
+
+class DriveEntries(unittest.TestCase):
+    """The flat Drive listing becomes the same entries `rclone lsjson` gave discover."""
+    F, SC = cr.FOLDER_MIME, cr.SHORTCUT_MIME
+    KB = cr.KB
+
+    def f(self, id, name, parent, mime="application/pdf", **k):
+        return dict({"id": id, "name": name, "parents": [parent], "mimeType": mime, "modifiedTime": "2026-12-01T00:00:00.000Z", "size": "5"}, **k)
+
+    def items(self):
+        f, F = self.f, self.F
+        return [f("c1", "Acme", "ROOT", F), f("c2", "Empty Co", "ROOT", F), f("d1", "Docs", "c1", F), f("d2", "Deep", "d1", F),
+                f("kb", self.KB, "c1", F), f("ar", "archive", "kb", F), f("sh", self.KB + " (shadow)", "c1", F),
+                f("a", "plan.pdf", "d2"), f("b", "now.md", "kb"), f("p", "pending-2026-12-01-x-0900.json", "kb"),
+                f("old", "old.md", "ar"), f("s1", "now.md", "sh"),
+                f("g1", "Notes", "d1", "application/vnd.google-apps.document"), f("g2", "Sums", "d1", "application/vnd.google-apps.spreadsheet"),
+                f("g3", "Form", "d1", "application/vnd.google-apps.form"), f("sl", "a/b.txt", "d1", "text/plain"),
+                f("lost", "orphan.txt", "GONE")]
+
+    def test_paths_filters_and_native_names(self):
+        top, files, dirs2, skipped = cr.drive_entries(self.items(), "ROOT")
+        self.assertEqual(sorted(e["Name"] for e in top), ["Acme", "Empty Co"])
+        self.assertEqual(sorted(e["Path"] for e in dirs2), sorted(["Acme", "Empty Co", "Acme/Docs", "Acme/" + self.KB, "Acme/%s (shadow)" % self.KB]))
+        got = {e["Path"]: e for e in files}
+        self.assertEqual(sorted(got), sorted(["Acme/Docs/Deep/plan.pdf", "Acme/%s/now.md" % self.KB, "Acme/%s/pending-2026-12-01-x-0900.json" % self.KB,
+                                              "Acme/Docs/Notes.docx", "Acme/Docs/Sums.xlsx", "Acme/Docs/a\uff0fb.txt"]))
+        self.assertEqual((got["Acme/Docs/Deep/plan.pdf"]["ID"], got["Acme/Docs/Deep/plan.pdf"]["Size"]), ("a", 5))
+        self.assertEqual(got["Acme/Docs/Notes.docx"]["Size"], -1)
+        self.assertEqual(skipped, {"dangling_shortcuts": [], "folder_shortcuts": []})
+
+    def test_a_file_shortcut_is_listed_as_its_target(self):
+        f = self.f
+        doc = "application/vnd.google-apps.document"
+        inside = f("s1", "Link in", "c1", self.SC, shortcutDetails={"targetId": "t1", "targetMimeType": "application/pdf"})
+        outside = f("s2", "Link out", "c1", self.SC, shortcutDetails={"targetId": "t2", "targetMimeType": doc})
+        gone = f("s3", "Link gone", "c1", self.SC, shortcutDetails={"targetId": "t3", "targetMimeType": doc})
+        folder = f("s4", "Link dir", "c1", self.SC, shortcutDetails={"targetId": "t4", "targetMimeType": self.F})
+        items = [f("c1", "Acme", "ROOT", self.F), f("t1", "real.pdf", "c1", modifiedTime="2026-12-05T00:00:00.000Z"), inside, outside, gone, folder]
+        asked = []
+
+        def resolve(tid):
+            asked.append(tid)
+            return {"id": "t2", "name": "Elsewhere", "mimeType": doc, "modifiedTime": "2026-12-09T00:00:00.000Z"} if tid == "t2" else None
+        top, files, dirs2, skipped = cr.drive_entries(items, "ROOT", resolve)
+        got = {e["Path"]: (e["ID"], e["ModTime"][:10]) for e in files}
+        self.assertEqual(got, {"Acme/real.pdf": ("t1", "2026-12-05"), "Acme/Link in": ("t1", "2026-12-05"),      # the shortcut's name, the target's id and time
+                               "Acme/Link out.docx": ("t2", "2026-12-09"), "Acme/Link gone": ("s3", "2026-12-01")})  # dangling: the shortcut itself
+        self.assertEqual(asked, ["t2", "t3"])           # a target on this drive costs no extra request
+        self.assertEqual(skipped, {"dangling_shortcuts": ["Acme/Link gone"], "folder_shortcuts": ["Acme/Link dir"]})
+
+    def test_a_parent_loop_does_not_hang(self):
+        f = self.f
+        top, files, dirs2, _ = cr.drive_entries([f("x", "X", "y", self.F), f("y", "Y", "x", self.F), f("z", "z.txt", "x")], "ROOT")
+        self.assertEqual((top, files, dirs2), ([], [], []))
+
+    def test_no_key_in_the_environment_falls_back_to_rclone(self):
+        import subprocess
+        calls = []
+
+        def fake_rclone(args, timeout=None):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, "[]", "")
+        with mock.patch.dict(os.environ), mock.patch.object(cr, "rclone", fake_rclone):
+            for k in ("GDRIVE_SA_JSON", "GDRIVE_SA_JSON_B64"):
+                os.environ.pop(k, None)
+            self.assertEqual(cr.drive_listings(), ([], [], [], {}))
+        self.assertEqual(len(calls), 3)
+
+    def test_with_a_key_the_listing_is_one_flat_drive_query(self):
+        import drive_api
+        f = self.f
+        fake = mock.Mock(drive_id="ROOT")
+        fake.list_drive.return_value = [f("c1", "Acme", "ROOT", self.F), f("a", "a.pdf", "c1")]
+        with mock.patch.dict(os.environ, {"GDRIVE_SA_JSON": "{}", "CLIENTS_DRIVE_ID": "ROOT"}), mock.patch.object(drive_api, "DriveApi", return_value=fake), \
+                mock.patch.object(cr, "rclone", side_effect=AssertionError("rclone must not be called")):
+            top, files, dirs2, _ = cr.drive_listings()
+        self.assertEqual(([e["Name"] for e in top], [e["Path"] for e in files]), (["Acme"], ["Acme/a.pdf"]))
+        self.assertIsNotNone(fake.list_drive.call_args.kwargs["deadline"])
 
 
 class ClosableKnownFailures(unittest.TestCase):
